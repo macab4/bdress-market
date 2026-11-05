@@ -1,11 +1,18 @@
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
+import Image from 'next/image'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAdminUser } from '@/lib/admin-auth'
-import { Withdrawal, WithdrawalStatus } from '@/types'
+import { WalletTransaction, Withdrawal, WithdrawalStatus } from '@/types'
 import AdminNav from '@/components/admin/AdminNav'
 import { accountTypeLabel } from '@/lib/bankAccounts'
 import AdminWithdrawalActions from '@/components/admin/AdminWithdrawalActions'
+import { WALLET_TRANSACTION_TYPE_LABELS } from '@/lib/wallet'
+
+type OriginTx = Pick<WalletTransaction, 'id' | 'type' | 'available_delta' | 'order_id' | 'description' | 'idempotency_key' | 'created_at'> & {
+  listing: { title: string; photos: string[] } | null
+  order: { amount: number; buyer: { name: string } | null } | null
+}
 
 const STATUS_LABELS: Record<WithdrawalStatus, string> = {
   pending: 'Pendiente',
@@ -39,6 +46,27 @@ export default async function AdminWithdrawalDetailPage({
     .single() as unknown as { data: (Withdrawal & { admin: { name: string } | null }) | null }
 
   if (!withdrawal) notFound()
+
+  // Origen del saldo: todos los movimientos del disponible de la usuaria
+  // hasta el withdrawal_hold de ESTE retiro (inclusive), para que la admin
+  // vea qué ventas lo financiaron antes de transferir. Lo "nuevo" es lo que
+  // entró después del retiro anterior; lo más viejo queda colapsado.
+  const { data: txs } = await admin
+    .from('wallet_transactions')
+    .select('id, type, available_delta, order_id, description, idempotency_key, created_at, listing:listings(title, photos), order:orders!wallet_transactions_order_id_fkey(amount, buyer:profiles!orders_buyer_id_fkey(name))')
+    .eq('user_id', withdrawal.user_id)
+    .neq('available_delta', 0)
+    .order('created_at', { ascending: true }) as unknown as { data: OriginTx[] | null }
+
+  const all = txs ?? []
+  const holdIdx = all.findIndex(t => t.idempotency_key === `withdrawal_hold:${withdrawal.id}`)
+  const upToHold = holdIdx === -1 ? all : all.slice(0, holdIdx)
+  const withBalance = upToHold.reduce<(OriginTx & { balance: number })[]>(
+    (acc, t) => [...acc, { ...t, balance: (acc.at(-1)?.balance ?? 0) + t.available_delta }], [])
+  const prevHoldIdx = withBalance.findLastIndex(t => t.type === 'withdrawal_hold')
+  const older = withBalance.slice(0, prevHoldIdx + 1)
+  const recent = withBalance.slice(prevHoldIdx + 1)
+  const balanceBefore = withBalance.at(-1)?.balance ?? 0
 
   return (
     <div className="min-h-screen bg-[#EBEBEB]">
@@ -85,10 +113,68 @@ export default async function AdminWithdrawalDetailPage({
           )}
         </div>
 
+        <div className="bg-white p-5 mb-6">
+          <p className="text-[10px] tracking-widest uppercase text-gray-400 mb-1">¿De dónde viene este saldo?</p>
+          <p className="text-xs text-gray-500 mb-4">
+            Saldo disponible al pedir el retiro: <span className="text-black">{formatCLP(balanceBefore)}</span>
+            {balanceBefore < withdrawal.amount && <span className="text-red-600"> — menor que el monto pedido, revisar</span>}
+          </p>
+
+          {recent.length > 0 ? (
+            <OriginList rows={recent} />
+          ) : (
+            <p className="text-xs text-gray-400">Sin movimientos nuevos desde el retiro anterior.</p>
+          )}
+
+          {older.length > 0 && (
+            <details className="mt-4 border-t border-gray-100 pt-3">
+              <summary className="text-[10px] tracking-widest uppercase text-gray-400 cursor-pointer hover:text-black">
+                Movimientos anteriores ({older.length})
+              </summary>
+              <div className="mt-3"><OriginList rows={older} /></div>
+            </details>
+          )}
+        </div>
+
         {(withdrawal.status === 'pending' || withdrawal.status === 'processing') && (
           <AdminWithdrawalActions withdrawalId={withdrawal.id} status={withdrawal.status} />
         )}
       </div>
     </div>
+  )
+}
+
+function OriginList({ rows }: { rows: (OriginTx & { balance: number })[] }) {
+  return (
+    <ul className="divide-y divide-gray-50">
+      {rows.map(t => (
+        <li key={t.id} className="flex items-center gap-3 py-2.5 text-xs">
+          <div className="relative w-10 h-12 bg-gray-100 shrink-0 overflow-hidden">
+            {t.listing?.photos?.[0] && (
+              <Image src={t.listing.photos[0]} alt={t.listing.title} fill className="object-cover" sizes="40px" />
+            )}
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="truncate">{t.listing?.title ?? t.description ?? WALLET_TRANSACTION_TYPE_LABELS[t.type]}</p>
+            <p className="text-[10px] text-gray-400 truncate">
+              {WALLET_TRANSACTION_TYPE_LABELS[t.type]} · {formatDate(t.created_at)}
+              {t.order?.buyer?.name && <> · compró {t.order.buyer.name}</>}
+              {t.order && <> · venta {formatCLP(t.order.amount)}</>}
+            </p>
+            {t.order_id && (
+              <Link href={`/admin/orders/${t.order_id}`} className="text-[10px] tracking-widest uppercase text-[#7fab87] hover:underline">
+                Ver orden
+              </Link>
+            )}
+          </div>
+          <div className="text-right tabular-nums shrink-0">
+            <p className={t.available_delta > 0 ? 'text-[#5a7a55]' : 'text-gray-500'}>
+              {t.available_delta > 0 ? '+' : '−'}{formatCLP(Math.abs(t.available_delta))}
+            </p>
+            <p className="text-[10px] text-gray-400">saldo {formatCLP(t.balance)}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }
