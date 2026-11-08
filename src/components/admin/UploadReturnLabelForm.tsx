@@ -2,6 +2,8 @@
 
 import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { DEFAULT_CARRIER_LABEL } from '@/lib/shipping/carrierDetection'
+import CarrierSelect from '@/components/admin/CarrierSelect'
 
 // Etiqueta de devolución — mismo patrón que UploadLabelForm (etiqueta de
 // ida a la vendedora), pero acá la sube la admin para que la compradora
@@ -11,7 +13,7 @@ import { useRouter } from 'next/navigation'
 export default function UploadReturnLabelForm({ orderId }: { orderId: string }) {
   const router = useRouter()
   const fileRef = useRef<HTMLInputElement>(null)
-  const [courier, setCourier] = useState('')
+  const [courier, setCourier] = useState(DEFAULT_CARRIER_LABEL)
   const [trackingNumber, setTrackingNumber] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
@@ -48,10 +50,9 @@ export default function UploadReturnLabelForm({ orderId }: { orderId: string }) 
       </p>
       <input ref={fileRef} type="file" accept="application/pdf,image/png,image/jpeg" className="text-xs" />
       <div className="flex gap-2">
-        <input
+        <CarrierSelect
           value={courier}
-          onChange={e => setCourier(e.target.value)}
-          placeholder="Transportista, ej. Chilexpress"
+          onChange={setCourier}
           className="flex-1 border border-amber-200 px-2 py-1.5 text-xs bg-white focus:outline-none focus:border-amber-400"
         />
         <input

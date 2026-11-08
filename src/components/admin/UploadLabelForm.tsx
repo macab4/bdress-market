@@ -2,6 +2,8 @@
 
 import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { DEFAULT_CARRIER_LABEL } from '@/lib/shipping/carrierDetection'
+import CarrierSelect from '@/components/admin/CarrierSelect'
 
 type AnalyzeState = 'idle' | 'analyzing' | 'done'
 
@@ -10,7 +12,7 @@ export default function UploadLabelForm({ orderId, sellerEmail }: { orderId: str
   const fileRef = useRef<HTMLInputElement>(null)
   const [analyzeState, setAnalyzeState] = useState<AnalyzeState>('idle')
   const [detectedFromFile, setDetectedFromFile] = useState(false)
-  const [courier, setCourier] = useState('')
+  const [courier, setCourier] = useState(DEFAULT_CARRIER_LABEL)
   const [trackingNumber, setTrackingNumber] = useState('')
   const [notice, setNotice] = useState('')
   const [sending, setSending] = useState(false)
@@ -18,7 +20,7 @@ export default function UploadLabelForm({ orderId, sellerEmail }: { orderId: str
 
   async function handleFileChange() {
     const file = fileRef.current?.files?.[0]
-    setCourier('')
+    setCourier(DEFAULT_CARRIER_LABEL)
     setTrackingNumber('')
     setNotice('')
     setError('')
@@ -34,7 +36,7 @@ export default function UploadLabelForm({ orderId, sellerEmail }: { orderId: str
     setAnalyzeState('done')
 
     if (!res.ok) {
-      setNotice('No se pudo analizar el archivo — completa transportista y seguimiento a mano.')
+      setNotice('No se pudo analizar el archivo — revisa el transportista y completa el seguimiento a mano.')
       return
     }
     if (data.carrierLabel && data.trackingNumber) {
@@ -46,9 +48,9 @@ export default function UploadLabelForm({ orderId, sellerEmail }: { orderId: str
       setCourier(data.carrierLabel)
       setNotice(`Se detectó el transportista (${data.carrierLabel}) pero no el número de seguimiento con certeza — complétalo a mano.`)
     } else if (data.reason === 'unsupported_type') {
-      setNotice('No se pudo leer este tipo de archivo — completa transportista y seguimiento a mano.')
+      setNotice('No se pudo leer este tipo de archivo — revisa el transportista y completa el seguimiento a mano.')
     } else {
-      setNotice('No se pudo detectar transportista ni número de seguimiento automáticamente — complétalos a mano antes de enviar.')
+      setNotice('No se pudo detectar el número de seguimiento automáticamente — revisa el transportista y complétalo a mano antes de enviar.')
     }
   }
 
@@ -103,12 +105,13 @@ export default function UploadLabelForm({ orderId, sellerEmail }: { orderId: str
           )}
           <div>
             <label className="block text-[10px] tracking-widest uppercase text-gray-400 mb-1">Transportista</label>
-            <input
-              value={courier}
-              onChange={e => setCourier(e.target.value)}
-              placeholder="Ej. Chilexpress"
-              className="w-full border border-gray-200 px-2 py-1.5 text-xs focus:outline-none focus:border-gray-400"
-            />
+            <div className="space-y-1">
+              <CarrierSelect
+                value={courier}
+                onChange={setCourier}
+                className="w-full border border-gray-200 px-2 py-1.5 text-xs bg-white focus:outline-none focus:border-gray-400"
+              />
+            </div>
           </div>
           <div>
             <label className="block text-[10px] tracking-widest uppercase text-gray-400 mb-1">N.º de seguimiento</label>

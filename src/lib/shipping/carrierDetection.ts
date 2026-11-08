@@ -30,6 +30,11 @@ const CARRIERS: CarrierConfig[] = [
   },
 ]
 
+// Opciones del desplegable de transportista en el admin — la primera es la
+// que viene elegida por defecto (la que más se usa).
+export const CARRIER_LABELS = CARRIERS.map(c => c.label)
+export const DEFAULT_CARRIER_LABEL = CARRIER_LABELS[0]
+
 export function carrierLabel(id: string): string {
   return CARRIERS.find(c => c.id === id)?.label ?? id
 }
