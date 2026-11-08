@@ -67,18 +67,25 @@ export default async function AdminPage() {
       .eq('status', 'paid')
       .lt('paid_at', overdueCutoff)
       .order('paid_at', { ascending: true }) as unknown as Promise<{ data: AdminOrder[] | null }>,
+    // Toda orden local pagada sin etiqueta todavía — no solo las que la
+    // vendedora ya pidió desde Mis ventas: antes una venta recién pagada no
+    // aparecía acá hasta que ella apretara "Generar etiqueta".
     admin
       .from('orders')
       .select('*, listing:listings(title), seller:profiles!orders_seller_id_fkey(name)')
-      .not('label_requested_at', 'is', null)
+      .eq('status', 'paid')
+      .is('international_status', null)
       .is('label_url', null)
-      .order('label_requested_at', { ascending: true }) as unknown as Promise<{ data: AdminOrder[] | null }>,
+      .is('label_tracking_number', null)
+      .is('courier_tracking_number', null)
+      .order('paid_at', { ascending: true }) as unknown as Promise<{ data: AdminOrder[] | null }>,
   ])
 
   const allListings = listings ?? []
   const allOrders = orders ?? []
   const overdue = overdueOrders ?? []
-  const pendingLabels = labelsPending ?? []
+  // Las que la vendedora ya pidió primero (esperan solo a la admin).
+  const pendingLabels = [...(labelsPending ?? [])].sort((a, b) => Number(!a.label_requested_at) - Number(!b.label_requested_at))
 
   const activeListings = allListings.filter(l => l.status === 'active').length
   const soldListings = allListings.filter(l => l.status === 'sold').length
@@ -128,11 +135,11 @@ export default async function AdminPage() {
           })}
         </div>
 
-        {/* Etiquetas pendientes de generar (modo manual) */}
+        {/* Ventas pagadas sin etiqueta (modo manual) */}
         {pendingLabels.length > 0 && (
           <section>
             <h2 className="text-[10px] tracking-widest uppercase text-red-500 mb-4">
-              Etiquetas pendientes de generar ({pendingLabels.length})
+              Ventas pagadas sin etiqueta ({pendingLabels.length})
             </h2>
             <div className="space-y-3">
               {pendingLabels.map(order => (
@@ -143,8 +150,11 @@ export default async function AdminPage() {
                 >
                   <p className="text-sm font-medium truncate">{order.listing?.title ?? 'Prenda eliminada'}</p>
                   <p className="text-xs text-gray-400">
-                    Vendedora: {order.seller?.name ?? '—'} · Pedida el{' '}
-                    {order.label_requested_at && new Date(order.label_requested_at).toLocaleDateString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    Vendedora: {order.seller?.name ?? '—'} ·{' '}
+                    {order.label_requested_at
+                      ? <span className="text-red-500">La vendedora la pidió el {new Date(order.label_requested_at).toLocaleDateString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                      : <>Pagada el {order.paid_at && fechaCorta(order.paid_at)} · la vendedora aún no la pide</>}
+                    {order.paid_at && <> · despachar antes del {fechaCorta(shipDeadline(order.paid_at))}</>}
                   </p>
                 </Link>
               ))}

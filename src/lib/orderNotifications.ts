@@ -183,6 +183,11 @@ export async function finalizeOrderPaid(admin: AdminClient, order: {
             Se pagó la orden <strong>${order.orderId}</strong> por <strong>${listingTitle}</strong> (${totalPaidFmt}).
             Compradora: ${buyer?.name ?? buyer?.email ?? 'sin datos'}. Vendedora: ${seller?.name ?? seller?.email ?? 'sin datos'}.
           </p>
+          <p style="text-align: center; margin-top: 24px;">
+            <a href="${SITE_URL}/admin/orders/${order.orderId}" style="display: inline-block; background: #000; color: #fff; text-decoration: none; padding: 12px 24px; font-size: 11px; letter-spacing: 2px; text-transform: uppercase;">
+              Hacer la etiqueta
+            </a>
+          </p>
         `),
       })
     }
