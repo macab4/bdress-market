@@ -25,6 +25,12 @@ export async function GET(request: Request) {
     .is('international_status', null)
     .not('paid_at', 'is', null)
     .lt('paid_at', deadlineCutoffISO)
+    // Si la admin ya subió la etiqueta (Chilexpress manual), la orden queda en
+    // 'paid' aunque la vendedora la haya despachado — no hay tracking
+    // automático que la pase a 'shipped'. Cancelarla reembolsaba ventas que sí
+    // se enviaron (Vestido Verde, nov 2026). Esas las sigue la admin a mano.
+    .is('label_url', null)
+    .is('label_tracking_number', null)
 
   if (error) return Response.json({ error: error.message }, { status: 500 })
 
