@@ -46,6 +46,22 @@ export default async function AdminOrderDetailPage({
 
   if (!order) notFound()
 
+  // Para la etiqueta Chilexpress se necesita nombre y apellido. Muchas
+  // vendedoras nunca llenaron legal_name (solo el apodo `name`); en ese caso
+  // usamos el titular de su cuenta bancaria, que siempre es nombre completo.
+  let sellerFullName = order.seller?.legal_name?.trim() || null
+  if (!sellerFullName) {
+    const { data: bank } = await admin
+      .from('bank_accounts')
+      .select('holder_name')
+      .eq('user_id', order.seller_id)
+      .eq('is_active', true)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    sellerFullName = bank?.holder_name?.trim() || null
+  }
+
   const status = ORDER_STATUS_CONFIG[order.status] ?? { label: order.status, color: 'bg-gray-100 text-gray-500' }
   const photo = order.listing?.photos?.[0]
   const needsLabel = order.status === 'paid' && !order.label_url
@@ -99,7 +115,7 @@ export default async function AdminOrderDetailPage({
             <p className="text-[10px] tracking-widest uppercase text-gray-400 mb-2">Compra</p>
             <div className="flex justify-between"><span className="text-gray-400">Compradora</span><span>{order.buyer?.legal_name ?? order.buyer?.name ?? '—'}</span></div>
             <div className="flex justify-between"><span className="text-gray-400">Email</span><span className="truncate ml-2">{order.buyer?.email ?? '—'}</span></div>
-            <div className="flex justify-between"><span className="text-gray-400">Vendedora</span><span>{order.seller?.name ?? '—'}</span></div>
+            <div className="flex justify-between"><span className="text-gray-400">Vendedora</span><span>{sellerFullName ?? order.seller?.name ?? '—'}</span></div>
             <div className="flex justify-between"><span className="text-gray-400">Prenda + Protección</span><span>${order.amount.toLocaleString('es-CL')}</span></div>
             <div className="flex justify-between"><span className="text-gray-400">Envío</span><span>${order.shipping_cost.toLocaleString('es-CL')}</span></div>
             <div className="flex justify-between font-medium border-t border-gray-100 pt-2"><span>Total cobrado</span><span>${(order.amount + order.shipping_cost).toLocaleString('es-CL')}</span></div>
@@ -115,7 +131,12 @@ export default async function AdminOrderDetailPage({
             <div>
               <p className="text-[10px] text-gray-400 uppercase tracking-widest mb-1">Retiro (vendedora)</p>
               <p>
-                {order.seller?.legal_name ?? order.seller?.name} ·{' '}
+                {sellerFullName ?? (
+                  <>
+                    {order.seller?.name}{' '}
+                    <span className="text-[#c0392b] text-xs">(sin apellido registrado)</span>
+                  </>
+                )} ·{' '}
                 {order.seller?.phone ? (
                   <a href={`https://wa.me/${order.seller.phone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer"
                     className="text-[#5a7a55] underline underline-offset-2">
