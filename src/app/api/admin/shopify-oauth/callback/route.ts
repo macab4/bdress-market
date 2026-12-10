@@ -96,6 +96,6 @@ export async function GET(request: Request) {
     'Conectado con Shopify',
     `<p>Copia este valor en <code>SHOPIFY_ADMIN_ACCESS_TOKEN</code> (en .env.local y en Vercel):</p>
      <p><code>${accessToken}</code></p>
-     <p>Después de guardarlo, ya podés usar "Importar desde Shopify" en /admin/listings/new.</p>`
+     <p>Después de guardarlo, ya puedes usar "Importar desde Shopify" en /admin/listings/new.</p>`
   )
 }

@@ -165,7 +165,7 @@ export default async function MessageThreadPage({
             <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
               {timeline.length === 0 ? (
                 <p className="text-sm text-gray-400 text-center py-10">
-                  Todavía no hay mensajes — escribe el primero o hacé una oferta desde la prenda.
+                  Todavía no hay mensajes — escribe el primero o haz una oferta desde la prenda.
                 </p>
               ) : (
                 timeline.map(item => {

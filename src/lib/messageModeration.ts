@@ -45,7 +45,7 @@ export function moderateMessage(content: string): ModerationResult {
 }
 
 export const MODERATION_MESSAGE =
-  'No podés compartir teléfonos, correos, direcciones ni medios de pago externos por chat. ' +
+  'No puedes compartir teléfonos, correos, direcciones ni medios de pago externos por chat. ' +
   'La dirección se entrega en el checkout y el pago se procesa por Mercado Pago — así tu compra queda protegida. ' +
   'Los intentos repetidos pueden hacer que se suspenda tu cuenta.'
 

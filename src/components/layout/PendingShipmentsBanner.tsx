@@ -30,8 +30,8 @@ export default async function PendingShipmentsBanner() {
       className="block bg-black text-white text-center py-2 px-4 text-[11px] sm:text-xs tracking-wide hover:bg-gray-800 transition"
     >
       {count === 1
-        ? 'Tenés 1 venta pagada pendiente de despachar'
-        : `Tenés ${count} ventas pagadas pendientes de despachar`} · Generar etiqueta →
+        ? 'Tienes 1 venta pagada pendiente de despachar'
+        : `Tienes ${count} ventas pagadas pendientes de despachar`} · Generar etiqueta →
     </Link>
   )
 }
