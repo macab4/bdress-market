@@ -74,8 +74,8 @@ const FAQS: { question: string; answer: React.ReactNode }[] = [
       <p>
         Si ya recibiste la prenda y no corresponde a lo publicado o llegó dañada, te enviamos una etiqueta para
         devolverla — sin costo para ti, Bdress lo cubre. El reembolso completo (incluida la Protección BDress) se
-        procesa recién cuando la vendedora recibe la prenda de vuelta, para que nadie se quede sin la prenda ni
-        sin la plata.
+        procesa solo cuando la vendedora recibe la prenda de vuelta, para que nadie se quede sin la prenda ni
+        sin el dinero.
       </p>
     ),
   },

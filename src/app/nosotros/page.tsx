@@ -6,7 +6,7 @@ export default function NosotrosPage() {
         <h1 className="text-2xl font-light tracking-widest uppercase mb-8">Quiénes somos</h1>
 
         <div className="bg-white p-6 space-y-4 text-sm text-gray-600 leading-relaxed">
-          <p>Este texto todavía no está listo — muy pronto vas a conocer acá la historia detrás de Bdress Market.</p>
+          <p>Este texto todavía no está listo — muy pronto vas a conocer aquí la historia detrás de Bdress Market.</p>
         </div>
       </div>
     </div>

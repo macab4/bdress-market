@@ -31,7 +31,7 @@ export default function MarkReturnReceivedForm({ orderId }: { orderId: string })
   return (
     <div className="bg-amber-50 p-3 space-y-2">
       <p className="text-[10px] text-amber-700">
-        Verifica el seguimiento del courier — si ya dice entregado, confirma acá para ejecutar el reembolso.
+        Verifica el seguimiento del courier — si ya dice entregado, confirma aquí para ejecutar el reembolso.
       </p>
       <button
         type="button"

@@ -75,7 +75,7 @@ export default function TerminosPage() {
               pago, y abonarle el resto a su Saldo B-Dress una vez liberada la venta.
             </p>
             <p>
-              La plata que recaudamos por una venta no es un ingreso propio de Bdress Market — es dinero que
+              El dinero que recaudamos por una venta no es un ingreso propio de Bdress Market — es dinero que
               administramos por cuenta de la vendedora hasta que se libera a su saldo o se reembolsa a la
               compradora. Solo la Protección BDress (la comisión que paga la compradora) es ingreso de Bdress
               Market.
