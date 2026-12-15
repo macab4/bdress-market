@@ -53,6 +53,10 @@ export interface ShareCardLayout {
   FOOTER_FONT_SIZE: number
   FOOTER_COLOR: string
   FOOTER_LETTER_SPACING: string
+
+  // true = marca/título a la izquierda y precio/talla a la derecha en una
+  // sola franja bajo la foto (deja más alto para la foto en el 4:5).
+  INFO_INLINE: boolean
 }
 
 const LOGO_ASPECT = 2172 / 724 // aspecto real de /logo.png
@@ -104,56 +108,61 @@ export const storyLayout: ShareCardLayout = {
   FOOTER_FONT_SIZE: 32,
   FOOTER_COLOR: '#9CA3AF',
   FOOTER_LETTER_SPACING: '3px',
+
+  INFO_INLINE: false,
 }
 
 // 1080x1350 (4:5) — el ratio más alto que Instagram permite en feed/carrusel
-// sin recortar. Mismos tokens visuales que storyLayout, tamaños de texto y
-// PHOTO_HEIGHT recalculados para el lienzo más bajo (presupuesto verificado
-// a mano con título de 2 líneas: suma ~1239px + pie ~82px, deja ~29px de
-// margen — ver comentario de cabecera).
+// sin recortar. Antes la foto ocupaba 952x800 (más ancha que alta) y los
+// vestidos, casi siempre en foto vertical, salían sin cabeza ni pies. Ahora
+// la foto usa casi toda la tarjeta (984x1040) y los datos van en una sola
+// franja abajo (INFO_INLINE). Presupuesto: 40 + logo 50 + 24 + foto 1040 +
+// 26 + franja ~81 + pie ~24 + 34 = ~1319px, deja ~30px de margen.
 export const postLayout: ShareCardLayout = {
   CANVAS_WIDTH: 1080,
   CANVAS_HEIGHT: 1350,
   BG_COLOR: '#FFFFFF',
 
-  MARGIN_X: 64,
-  MARGIN_TOP: 64,
-  MARGIN_BOTTOM: 56,
-  CONTENT_WIDTH: 1080 - 64 * 2,
+  MARGIN_X: 48,
+  MARGIN_TOP: 40,
+  MARGIN_BOTTOM: 34,
+  CONTENT_WIDTH: 1080 - 48 * 2,
 
-  LOGO_WIDTH: 200,
-  LOGO_HEIGHT: logoHeight(200),
-  GAP_AFTER_LOGO: 40,
+  LOGO_WIDTH: 150,
+  LOGO_HEIGHT: logoHeight(150),
+  GAP_AFTER_LOGO: 24,
 
-  PHOTO_HEIGHT: 800,
+  PHOTO_HEIGHT: 1040,
   PHOTO_BG: '#F4F2ED',
-  GAP_AFTER_PHOTO: 32,
+  GAP_AFTER_PHOTO: 26,
 
-  BRAND_FONT_SIZE: 24,
+  BRAND_FONT_SIZE: 22,
   BRAND_COLOR: '#7fab87',
   BRAND_LETTER_SPACING: '2.5px',
 
-  TITLE_FONT_SIZE: 38,
+  TITLE_FONT_SIZE: 34,
   TITLE_COLOR: '#1A1A1A',
   TITLE_LINE_HEIGHT: 1.15,
-  TITLE_MARGIN_TOP: 8,
+  TITLE_MARGIN_TOP: 6,
 
-  PRICE_FONT_SIZE: 44,
+  PRICE_FONT_SIZE: 42,
   PRICE_COLOR: '#1A1A1A',
-  PRICE_MARGIN_TOP: 18,
+  PRICE_MARGIN_TOP: 0,
 
-  SIZE_FONT_SIZE: 24,
+  SIZE_FONT_SIZE: 22,
   SIZE_COLOR: '#6B7280',
-  SIZE_MARGIN_TOP: 10,
+  SIZE_MARGIN_TOP: 4,
 
   BADGE_FONT_SIZE: 20,
   BADGE_COLOR: '#5a7a55',
-  BADGE_BG: 'rgba(127,171,135,0.14)',
-  BADGE_MARGIN_TOP: 20,
+  BADGE_BG: 'rgba(255,255,255,0.92)',
+  BADGE_MARGIN_TOP: 0,
 
-  FOOTER_FONT_SIZE: 22,
+  FOOTER_FONT_SIZE: 20,
   FOOTER_COLOR: '#9CA3AF',
   FOOTER_LETTER_SPACING: '2.5px',
+
+  INFO_INLINE: true,
 }
 
 export function getShareCardLayout(variant: ShareCardVariant): ShareCardLayout {

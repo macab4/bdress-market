@@ -6,11 +6,36 @@ export interface ShareCardProps {
   brand: string | null
   priceLabel: string
   size: string | null // null = no aplica (ej. accesorios), no se muestra
-  photo: { dataUri: string; mode: ImageDisplayMode } | null
+  photo: { dataUri: string; mode: ImageDisplayMode; width?: number; height?: number } | null
   logoDataUri: string
   badgeLabel: string | null // null = no es envío internacional, no se muestra
   siteLabel: string
   layout: ShareCardLayout
+}
+
+// Si recortar para llenar el marco le quita a la foto más de este porcentaje
+// por lado, se muestra completa (con fondo crema a los costados) en vez de
+// recortarla. Así un vestido en foto vertical nunca pierde la cabeza ni los
+// pies, y una foto casi del mismo formato que el marco sí lo llena entero.
+const MAX_CROP = 0.08
+
+type PhotoFit =
+  | { kind: 'product' } // prenda aislada sobre fondo claro: completa, con aire alrededor
+  | { kind: 'cover' }
+  | { kind: 'whole'; width: number; height: number }
+
+function photoFit(photo: NonNullable<ShareCardProps['photo']>, frameW: number, frameH: number): PhotoFit {
+  if (photo.mode === 'contain') return { kind: 'product' }
+  if (!photo.width || !photo.height) return { kind: 'cover' }
+  const photoRatio = photo.width / photo.height
+  const frameRatio = frameW / frameH
+  const crop = 1 - Math.min(photoRatio, frameRatio) / Math.max(photoRatio, frameRatio)
+  if (crop <= MAX_CROP) return { kind: 'cover' }
+  // Medidas explícitas en píxeles (en vez de objectFit: contain) — Satori las
+  // respeta siempre, sin depender de cómo resuelva objectFit.
+  return photoRatio < frameRatio
+    ? { kind: 'whole', width: Math.round(frameH * photoRatio), height: frameH }
+    : { kind: 'whole', width: frameW, height: Math.round(frameW / photoRatio) }
 }
 
 // Misma filosofía que instagramStory/template.tsx: 100% flexbox, un solo
@@ -28,7 +53,72 @@ export function buildShareCardElement({ title, brand, priceLabel, size, photo, l
     SIZE_FONT_SIZE, SIZE_COLOR, SIZE_MARGIN_TOP,
     BADGE_FONT_SIZE, BADGE_COLOR, BADGE_BG, BADGE_MARGIN_TOP,
     FOOTER_FONT_SIZE, FOOTER_COLOR, FOOTER_LETTER_SPACING,
+    INFO_INLINE,
   } = layout
+
+  const fit = photo ? photoFit(photo, CONTENT_WIDTH, PHOTO_HEIGHT) : null
+
+  const brandEl = brand && (
+    <div
+      style={{
+        display: 'flex',
+        fontSize: BRAND_FONT_SIZE,
+        fontWeight: 600,
+        color: BRAND_COLOR,
+        letterSpacing: BRAND_LETTER_SPACING,
+        textTransform: 'uppercase',
+        overflow: 'hidden',
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {brand}
+    </div>
+  )
+
+  const titleEl = (
+    <div
+      style={{
+        display: '-webkit-box',
+        WebkitBoxOrient: 'vertical',
+        WebkitLineClamp: INFO_INLINE ? 1 : 2,
+        overflow: 'hidden',
+        marginTop: brand ? TITLE_MARGIN_TOP : 0,
+        fontFamily: 'Noto Serif',
+        fontWeight: 600,
+        fontSize: TITLE_FONT_SIZE,
+        lineHeight: TITLE_LINE_HEIGHT,
+        color: TITLE_COLOR,
+      }}
+    >
+      {title}
+    </div>
+  )
+
+  const priceEl = (
+    <div style={{ display: 'flex', marginTop: PRICE_MARGIN_TOP, fontSize: PRICE_FONT_SIZE, fontWeight: 600, color: PRICE_COLOR }}>
+      {priceLabel}
+    </div>
+  )
+
+  const sizeEl = size && (
+    <div style={{ display: 'flex', marginTop: SIZE_MARGIN_TOP, fontSize: SIZE_FONT_SIZE, fontWeight: 500, color: SIZE_COLOR }}>
+      {`Talla ${size}`}
+    </div>
+  )
+
+  const badgeStyle = {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    padding: '14px 24px',
+    borderRadius: 999,
+    backgroundColor: BADGE_BG,
+    fontSize: BADGE_FONT_SIZE,
+    fontWeight: 600,
+    color: BADGE_COLOR,
+    letterSpacing: '2px',
+    textTransform: 'uppercase' as const,
+  }
 
   return (
     <div
@@ -54,107 +144,55 @@ export function buildShareCardElement({ title, brand, priceLabel, size, photo, l
           height: PHOTO_HEIGHT,
           marginTop: GAP_AFTER_LOGO,
           display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          position: 'relative',
           overflow: 'hidden',
           borderRadius: 20,
           backgroundColor: PHOTO_BG,
         }}
       >
-        {photo && (
-          photo.mode === 'contain' ? (
-            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 48 }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={photo.dataUri} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} alt="" />
-            </div>
-          ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={photo.dataUri} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt="" />
-          )
+        {photo && fit?.kind === 'product' && (
+          <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 48 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={photo.dataUri} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} alt="" />
+          </div>
+        )}
+        {photo && fit?.kind === 'cover' && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={photo.dataUri} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt="" />
+        )}
+        {photo && fit?.kind === 'whole' && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={photo.dataUri} width={fit.width} height={fit.height} alt="" />
+        )}
+        {INFO_INLINE && badgeLabel && (
+          <div style={{ ...badgeStyle, position: 'absolute', top: 24, left: 24 }}>{`🌎 ${badgeLabel}`}</div>
         )}
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', width: CONTENT_WIDTH, marginTop: GAP_AFTER_PHOTO }}>
-        {brand && (
-          <div
-            style={{
-              display: 'flex',
-              fontSize: BRAND_FONT_SIZE,
-              fontWeight: 600,
-              color: BRAND_COLOR,
-              letterSpacing: BRAND_LETTER_SPACING,
-              textTransform: 'uppercase',
-              overflow: 'hidden',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {brand}
+      {INFO_INLINE ? (
+        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 32, width: CONTENT_WIDTH, marginTop: GAP_AFTER_PHOTO }}>
+          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
+            {brandEl}
+            {titleEl}
           </div>
-        )}
-
-        <div
-          style={{
-            display: '-webkit-box',
-            WebkitBoxOrient: 'vertical',
-            WebkitLineClamp: 2,
-            overflow: 'hidden',
-            marginTop: brand ? TITLE_MARGIN_TOP : 0,
-            fontFamily: 'Noto Serif',
-            fontWeight: 600,
-            fontSize: TITLE_FONT_SIZE,
-            lineHeight: TITLE_LINE_HEIGHT,
-            color: TITLE_COLOR,
-          }}
-        >
-          {title}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', flexShrink: 0 }}>
+            {priceEl}
+            {sizeEl}
+          </div>
         </div>
-
-        <div
-          style={{
-            display: 'flex',
-            marginTop: PRICE_MARGIN_TOP,
-            fontSize: PRICE_FONT_SIZE,
-            fontWeight: 600,
-            color: PRICE_COLOR,
-          }}
-        >
-          {priceLabel}
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', width: CONTENT_WIDTH, marginTop: GAP_AFTER_PHOTO }}>
+          {brandEl}
+          {titleEl}
+          {priceEl}
+          {sizeEl}
+          {badgeLabel && (
+            <div style={{ ...badgeStyle, alignSelf: 'flex-start', marginTop: BADGE_MARGIN_TOP }}>{`🌎 ${badgeLabel}`}</div>
+          )}
         </div>
-
-        {size && (
-          <div
-            style={{
-              display: 'flex',
-              marginTop: SIZE_MARGIN_TOP,
-              fontSize: SIZE_FONT_SIZE,
-              fontWeight: 500,
-              color: SIZE_COLOR,
-            }}
-          >
-            {`Talla ${size}`}
-          </div>
-        )}
-
-        {badgeLabel && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              alignSelf: 'flex-start',
-              marginTop: BADGE_MARGIN_TOP,
-              padding: '16px 26px',
-              borderRadius: 999,
-              backgroundColor: BADGE_BG,
-              fontSize: BADGE_FONT_SIZE,
-              fontWeight: 600,
-              color: BADGE_COLOR,
-              letterSpacing: '2px',
-              textTransform: 'uppercase',
-            }}
-          >
-            {`🌎 ${badgeLabel}`}
-          </div>
-        )}
-      </div>
+      )}
 
       <div
         style={{

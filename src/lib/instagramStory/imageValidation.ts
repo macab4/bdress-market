@@ -109,6 +109,10 @@ async function classifyDisplayMode(buffer: Buffer, width: number, height: number
 export interface ProcessedImage {
   dataUri: string
   mode: ImageDisplayMode
+  // Tamaño real (ya normalizado) — la tarjeta de compartir lo usa para no
+  // recortar fotos verticales. Opcional para no romper a quien no lo use.
+  width?: number
+  height?: number
 }
 
 // Orden de fallback: prueba cada foto de la prenda en orden hasta encontrar
@@ -122,7 +126,7 @@ export async function pickValidImage(photos: string[] | null | undefined, timeou
       continue
     }
     const mode = await classifyDisplayMode(result.buffer, result.width, result.height)
-    return { dataUri: `data:image/jpeg;base64,${result.buffer.toString('base64')}`, mode }
+    return { dataUri: `data:image/jpeg;base64,${result.buffer.toString('base64')}`, mode, width: result.width, height: result.height }
   }
   return null
 }
