@@ -46,6 +46,21 @@ export default async function Navbar() {
           <Image src="/logo.png" alt="Bdress Market" width={160} height={53} priority className="h-9 w-auto" />
         </Link>
 
+        {/* Celular sin sesión: el menú de escritorio está oculto y el único
+            acceso era "Ingresar" en la barra de abajo, que se ve desactivado.
+            Quien ya tiene cuenta lo busca arriba a la derecha. */}
+        {!user && (
+          <div className="flex md:hidden items-center gap-3">
+            <Link href="/auth/login" className="text-[11px] text-gray-700 tracking-widest uppercase px-1 py-2">
+              Ingresar
+            </Link>
+            <Link href="/auth/register"
+              className="bg-[#7fab87] text-white text-[10px] tracking-widest uppercase px-3 py-2 hover:bg-[#6f9678] transition">
+              Crear cuenta
+            </Link>
+          </div>
+        )}
+
         <div className="hidden md:flex items-center gap-6">
           {user ? (
             <>

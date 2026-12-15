@@ -18,7 +18,7 @@ export default function MobileTabBarClient({ isLoggedIn, userId }: Props) {
 
   function tabClass(active: boolean) {
     return `flex flex-col flex-1 items-center justify-center gap-0.5 py-2 text-[9px] tracking-widest uppercase ${
-      active ? 'text-black' : 'text-gray-400'
+      active ? 'text-black' : 'text-gray-500'
     }`
   }
 
@@ -50,7 +50,7 @@ export default function MobileTabBarClient({ isLoggedIn, userId }: Props) {
         <span className="w-11 h-11 -mt-4 rounded-full bg-[#7fab87] text-white flex items-center justify-center shadow-lg shadow-black/25">
           <Plus size={22} />
         </span>
-        <span className="text-[9px] tracking-widest uppercase text-gray-400">Vender</span>
+        <span className="text-[9px] tracking-widest uppercase text-gray-500">Vender</span>
       </Link>
 
       {isLoggedIn && (
