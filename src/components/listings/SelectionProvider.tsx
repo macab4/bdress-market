@@ -66,7 +66,11 @@ export default function SelectionProvider({ children }: { children: ReactNode })
     try {
       const files = await Promise.all([...selectedIds].map(fetchPostImageFile))
       const canShareFiles = typeof navigator.canShare === 'function' && navigator.canShare({ files })
-      if (navigator.share && canShareFiles) {
+      // En computador (mouse) siempre se descargan: Chrome/Safari de Mac
+      // soportan Web Share con archivos, pero abren el menú de macOS
+      // (AirDrop, Mensajes…) en vez de guardar las imágenes.
+      const isDesktop = window.matchMedia('(pointer: fine)').matches
+      if (navigator.share && canShareFiles && !isDesktop) {
         try {
           await navigator.share({
             title: 'Prendas en B-Dress Market',

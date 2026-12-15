@@ -28,12 +28,18 @@ export default function CarouselFallbackModal({ files, onClose }: { files: File[
     e.stopPropagation()
   }
 
+  // Chrome bloquea varias descargas disparadas en el mismo instante: se
+  // espacian 400ms. Si aun así pide permiso, la usuaria aprieta "Permitir".
   function downloadAll() {
     files.forEach((file, i) => {
-      const a = document.createElement('a')
-      a.href = urls[i]
-      a.download = file.name
-      a.click()
+      setTimeout(() => {
+        const a = document.createElement('a')
+        a.href = urls[i]
+        a.download = `bdress-carrusel-${String(i + 1).padStart(2, '0')}.png`
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+      }, i * 400)
     })
   }
 
@@ -57,13 +63,15 @@ export default function CarouselFallbackModal({ files, onClose }: { files: File[
 
         <h2 className="text-base font-medium mb-1">Compartir carrusel</h2>
         <p className="text-xs text-gray-500 mb-6">
-          Tu navegador no permite abrir Instagram directamente con varias fotos. Descarga las {files.length} imágenes y súbelas juntas como carrusel desde la app.
+          Descarga las {files.length} imágenes y súbelas juntas como carrusel en Instagram. Si el navegador pregunta si permites descargar varios archivos, elige &quot;Permitir&quot;. También puedes descargar una por una haciendo clic en cada imagen.
         </p>
 
         <div className="grid grid-cols-3 gap-2 mb-6">
           {urls.map((url, i) => (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img key={i} src={url} alt="" className="w-full aspect-[4/5] object-cover bg-gray-100" />
+            <a key={i} href={url} download={`bdress-carrusel-${String(i + 1).padStart(2, '0')}.png`} title="Descargar esta imagen">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={url} alt="" className="w-full aspect-[4/5] object-cover bg-gray-100 hover:opacity-80 transition" />
+            </a>
           ))}
         </div>
 
