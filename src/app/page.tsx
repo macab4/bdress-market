@@ -326,48 +326,48 @@ export default async function HomePage({
         <CatalogFilters />
       </div>
 
-      {/* Destacadas */}
+      {/* Destacadas — prendas pagadas (aparecen arriba del catálogo, siempre).
+          Formato catálogo de tienda: foto completa sobre fondo crema, sin
+          recortar ni etiquetas encima, para que fotos de producto sobre fondo
+          blanco se vean intencionales. mix-blend-multiply funde el blanco de
+          la foto con el crema. */}
       {featuredListings && featuredListings.length > 0 && (
         <div className="max-w-5xl mx-auto px-4 pt-8">
-          <p className="text-[10px] tracking-widest uppercase text-gray-400 mb-4">Destacadas</p>
-          <div className="flex gap-4 overflow-x-auto pb-2">
+          <h2 className="font-serif text-lg mb-4">Destacadas</h2>
+          <div className="flex gap-4 overflow-x-auto snap-x pb-2">
             {featuredListings.map((listing) => (
-              <Link key={listing.id} href={`/listings/${listing.id}`} className="group bg-white flex-shrink-0 w-40">
-                <div className="aspect-[3/4] bg-gray-100 overflow-hidden relative">
+              <Link
+                key={listing.id}
+                href={`/listings/${listing.id}`}
+                className="group bg-white flex-shrink-0 snap-start w-[46%] sm:w-[31%] lg:w-[calc((100%-3rem)/4)]"
+              >
+                <div className="aspect-[4/5] bg-[#F4F2ED] relative overflow-hidden">
                   {listing.photos[0] ? (
-                    <Image src={listing.photos[0]} alt={listing.title} fill className="object-cover group-hover:scale-105 transition duration-300" />
+                    <div className="absolute inset-3">
+                      <Image
+                        src={listing.photos[0]}
+                        alt={listing.title}
+                        fill
+                        sizes="(min-width: 1024px) 20vw, (min-width: 640px) 31vw, 46vw"
+                        className="object-contain mix-blend-multiply group-hover:scale-[1.03] transition duration-300"
+                      />
+                    </div>
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-gray-300 text-xs">Sin foto</div>
                   )}
-                  <div className="absolute top-2 left-2 flex flex-col items-start gap-1">
-                    <span className="bg-white text-[9px] tracking-widest uppercase px-2 py-1">
-                      {conditionGroupLabel(listing.condition)}
-                    </span>
-                    <span className="bg-[#7fab87] text-white text-[9px] tracking-widest uppercase px-2 py-1">
-                      Destacada
-                    </span>
-                  </div>
                   {listing.source_type === 'international_on_demand' && (
                     <span className="absolute top-2 right-2 bg-black/80 text-white text-[9px] tracking-widest uppercase px-2 py-1">
                       {INTERNATIONAL_BADGE_LABEL}
                     </span>
                   )}
                 </div>
-                <div className="p-2">
-                  <p className="text-[10px] tracking-widest text-gray-400 uppercase truncate">{listing.brand_ref?.display_name || listing.brand || 'Sin marca'}</p>
-                  <p className="text-xs font-medium truncate">{listing.title}</p>
-                  <div className="flex items-center justify-between mt-0.5">
-                    <p className="text-xs text-gray-500">${listing.price.toLocaleString('es-CL')}</p>
-                    <p className="text-[10px] text-gray-400">{listing.size}</p>
+                <div className="px-3 py-2.5">
+                  <p className="text-[10px] tracking-widest text-gray-500 uppercase truncate">{listing.brand_ref?.display_name || listing.brand || 'Sin marca'}</p>
+                  <p className="text-sm truncate mt-0.5">{listing.title}</p>
+                  <div className="flex items-baseline justify-between mt-1">
+                    <p className="text-sm font-medium">${listing.price.toLocaleString('es-CL')}</p>
+                    <p className="text-[11px] text-gray-500">{listing.size}</p>
                   </div>
-                  {(listing.seller?.name || sellerRatings[listing.seller_id]) && (
-                    <div className="flex items-center gap-1.5 mt-1">
-                      {listing.seller?.name && <p className="text-[10px] text-gray-400 truncate">{listing.seller.name}</p>}
-                      {sellerRatings[listing.seller_id] && (
-                        <RatingBadge rating={sellerRatings[listing.seller_id].avg} count={sellerRatings[listing.seller_id].count} />
-                      )}
-                    </div>
-                  )}
                 </div>
               </Link>
             ))}
