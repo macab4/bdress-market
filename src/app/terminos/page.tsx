@@ -150,7 +150,7 @@ export default function TerminosPage() {
 
             <p className="font-medium text-gray-800 mb-1 mt-4">Si no despachas a tiempo o cancelas una venta</p>
             <p>
-              Si no despachas dentro de los 5 días hábiles, la venta se cancela automáticamente: se reembolsa el
+              Si no despachas dentro de los 5 días hábiles, la venta se cancela: se reembolsa el
               pago completo a la compradora, tu prenda queda pausada y recibe una calificación automática de{' '}
               <strong>1 estrella</strong> en tu perfil. Lo mismo pasa si tú misma cancelas una venta antes de
               despacharla desde «Mis ventas» (por ejemplo, porque la publicaste por error) — se reembolsa todo a la
@@ -188,7 +188,7 @@ export default function TerminosPage() {
             <p>
               La vendedora es responsable de despachar la prenda en la sucursal Starken dentro de los{' '}
               <strong>5 días hábiles</strong> siguientes a recibir el pago. Si no lo hace a tiempo, la venta se
-              cancela automáticamente: se reembolsa el pago completo a la compradora y la vendedora recibe una
+              cancela: se reembolsa el pago completo a la compradora y la vendedora recibe una
               calificación automática de 1 estrella.
             </p>
           </section>

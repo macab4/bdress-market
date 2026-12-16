@@ -164,7 +164,7 @@ export default async function AdminPage() {
 
         {/* Envíos atrasados */}
         {overdue.length > 0 && (
-          <section>
+          <section id="atrasados">
             <h2 className="text-[10px] tracking-widest uppercase text-red-500 mb-4">
               Envíos atrasados — más de {OVERDUE_SHIP_DAYS} días sin despachar ({overdue.length})
             </h2>

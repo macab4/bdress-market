@@ -162,7 +162,7 @@ export async function finalizeOrderPaid(admin: AdminClient, order: {
             Ve a <strong>Mis ventas</strong> y genera la etiqueta de envío — te la mandamos por correo lista para imprimir.
           </p>
           <p style="font-size: 12px; color: #a33; line-height: 1.6; background: #fdf3f3; padding: 10px 14px; margin-top: 8px;">
-            Importante: si no despachas dentro de esos 5 días hábiles, la venta se cancela automáticamente, se
+            Importante: si no despachas dentro de esos 5 días hábiles, la venta se cancela, se
             reembolsa a la compradora y tu prenda queda pausada con una calificación de 1 estrella.
           </p>
           <p style="text-align: center; margin-top: 24px;">
