@@ -89,7 +89,7 @@ export default function MobileNavDrawer({ isLoggedIn, onClose }: { isLoggedIn: b
               className="w-full text-left px-4 min-h-11 py-3 text-sm border-b border-gray-50">
               Marcas
             </button>
-            <button type="button" onClick={() => goTo('/')}
+            <button type="button" onClick={() => goTo('/?sort=recientes')}
               className="w-full text-left px-4 min-h-11 py-3 text-sm border-b border-gray-50">
               Recién publicados
             </button>

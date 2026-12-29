@@ -61,7 +61,7 @@ export default function MainNavClient({ isLoggedIn }: { isLoggedIn: boolean }) {
                 aria-expanded={openDept === dept.value}
                 aria-haspopup="true"
                 onClick={() => setOpenDept(prev => prev === dept.value ? null : dept.value)}
-                className={`hover:text-black transition ${openDept === dept.value ? 'text-black' : ''}`}>
+                className={`uppercase tracking-widest hover:text-black transition ${openDept === dept.value ? 'text-black' : ''}`}>
                 {dept.label}
               </button>
 
@@ -105,7 +105,7 @@ export default function MainNavClient({ isLoggedIn }: { isLoggedIn: boolean }) {
 
           <Link href={NOVIAS_HREF} className="hover:text-black transition">Novias y eventos</Link>
           <Link href="/marcas" className="hover:text-black transition">Marcas</Link>
-          <Link href="/" className="hover:text-black transition">Recién publicados</Link>
+          <Link href="/?sort=recientes" className="hover:text-black transition">Recién publicados</Link>
         </nav>
       </div>
 

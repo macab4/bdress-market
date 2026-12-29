@@ -5,7 +5,7 @@ import { scorePendingListings } from '@/lib/listingQuality'
 import Link from 'next/link'
 import Image from 'next/image'
 import { Listing } from '@/types'
-import { CONDITION_GROUPS, conditionGroupLabel, departmentEntry, productCategoryLabel, groupBrands } from '@/lib/catalog'
+import { CONDITION_GROUPS, conditionGroup, buyerProtectionFee, departmentEntry, productCategoryLabel, groupBrands } from '@/lib/catalog'
 import { bareKey } from '@/lib/brands'
 import { INTERNATIONAL_BADGE_LABEL } from '@/lib/international/content'
 import FavoriteButton from '@/components/listings/FavoriteButton'
@@ -39,6 +39,20 @@ function getPageRange(current: number, total: number): (number | '…')[] {
 // tramo de `span` prendas seguidas — evita el efecto "3 Conjunto Baymo
 // seguidos" cuando alguien sube muchas prendas de una vez. Mantiene el orden
 // original todo lo posible: solo adelanta la siguiente prenda permitida.
+// Precio que paga la compradora (prenda + protección). Es el único que se
+// muestra en el inicio: mostrar dos precios se leía como un descuento al revés.
+function buyerTotal(price: number) {
+  return price + buyerProtectionFee(price)
+}
+
+// Solo se marca lo nuevo: que una prenda sea usada es lo normal aquí, y la
+// etiqueta "Usado" en cada foto solo tapaba la prenda.
+function newBadge(condition: string): string | null {
+  if (condition === 'nuevo_con_etiquetas') return 'Nuevo con etiqueta'
+  if (conditionGroup(condition) === 'nuevo') return 'Nuevo'
+  return null
+}
+
 function spreadSellers<T extends { seller_id: string }>(items: T[], maxPer = 2, span = 8): T[] {
   const out: T[] = []
   const queue = [...items]
@@ -66,11 +80,10 @@ export default async function HomePage({
 
   const page = Math.max(1, parseInt(params.page ?? '1') || 1)
 
-  let query = supabase
-    .from('listings')
-    .select('*, seller:profiles(id, name, city, avatar_url), brand_ref:brands(id, display_name, slug)', { count: 'exact' })
-    .eq('status', 'active')
-
+  // Los filtros se calculan una vez y se aplican igual a la grilla y a la
+  // fila Destacadas: a las vendedoras que pagan se les promete que su prenda
+  // aparece "sin importar cómo la gente ordene o filtre".
+  let searchOr: string | null = null
   if (params.q) {
     // La coma y el paréntesis rompen la gramática del filtro or() de PostgREST,
     // así que se descartan del término en vez de tener que escaparlos.
@@ -91,42 +104,53 @@ export default async function HomePage({
         .eq('normalized_alias', bareKey(term))
         .maybeSingle()
       if (aliasMatch) orParts.push(`brand_id.eq.${aliasMatch.brand_id}`)
-
-      query = query.or(orParts.join(','))
+      searchOr = orParts.join(',')
     }
   }
-  if (params.category) query = query.eq('category', params.category)
-  if (params.productCategory) query = query.eq('product_category', params.productCategory)
-  if (params.productType) query = query.eq('product_type', params.productType)
-  if (params.size) query = query.eq('size', params.size)
 
   // El filtro llega como un slug. Primero intenta resolver contra una marca
   // canónica real (brand_id — ver src/lib/brands.ts). Si no existe ninguna
   // marca con ese slug (listings todavía no migrados al backfill), cae al
   // agrupamiento viejo por texto para no romper el link mientras tanto.
   let brandGroup: { slug: string; label: string } | undefined
+  let brandId: string | null = null
+  let brandVariants: string[] | null = null
   if (params.brand) {
     const { data: brandRow } = await supabase.from('brands').select('id, display_name, slug').eq('slug', params.brand).maybeSingle()
     if (brandRow) {
-      query = query.eq('brand_id', brandRow.id)
+      brandId = brandRow.id
       brandGroup = { slug: brandRow.slug, label: brandRow.display_name }
     } else {
       const { data: brandRows } = await supabase.from('listings').select('brand').eq('status', 'active').not('brand', 'eq', '')
       const legacyGroup = groupBrands((brandRows ?? []).map(r => r.brand)).find(g => g.slug === params.brand)
-      query = query.in('brand', legacyGroup ? legacyGroup.variants : ['__sin_coincidencia__'])
+      brandVariants = legacyGroup ? [...legacyGroup.variants] : ['__sin_coincidencia__']
       brandGroup = legacyGroup
     }
   }
-  if (params.condition) {
-    const group = CONDITION_GROUPS.find(g => g.value === params.condition)
-    if (group) query = query.in('condition', group.conditions)
+  const conditionGroupFilter = params.condition ? CONDITION_GROUPS.find(g => g.value === params.condition) : undefined
+
+  function filteredQuery() {
+    let q = supabase
+      .from('listings')
+      .select('*, seller:profiles(id, name, city, avatar_url), brand_ref:brands(id, display_name, slug)', { count: 'exact' })
+      .eq('status', 'active')
+    if (searchOr) q = q.or(searchOr)
+    if (params.category) q = q.eq('category', params.category)
+    if (params.productCategory) q = q.eq('product_category', params.productCategory)
+    if (params.productType) q = q.eq('product_type', params.productType)
+    if (params.size) q = q.eq('size', params.size)
+    if (brandId) q = q.eq('brand_id', brandId)
+    if (brandVariants) q = q.in('brand', brandVariants)
+    if (conditionGroupFilter) q = q.in('condition', conditionGroupFilter.conditions)
+    if (params.color) q = q.overlaps('colors', params.color.split(','))
+    if (params.material) q = q.eq('material', params.material)
+    if (params.occasion) q = q.overlaps('occasion', params.occasion.split(','))
+    if (params.length) q = q.eq('length', params.length)
+    if (params.min) q = q.gte('price', parseInt(params.min))
+    if (params.max) q = q.lte('price', parseInt(params.max))
+    return q
   }
-  if (params.color) query = query.overlaps('colors', params.color.split(','))
-  if (params.material) query = query.eq('material', params.material)
-  if (params.occasion) query = query.overlaps('occasion', params.occasion.split(','))
-  if (params.length) query = query.eq('length', params.length)
-  if (params.min) query = query.gte('price', parseInt(params.min))
-  if (params.max) query = query.lte('price', parseInt(params.max))
+  let query = filteredQuery()
 
   // "Más populares" no tiene una columna que ordenar directamente en la base
   // de datos — se resuelve trayendo los ids que matchean el resto de los
@@ -268,14 +292,11 @@ export default async function HomePage({
 
   const [{ data: { user } }, { data: featuredListings }] = await Promise.all([
     supabase.auth.getUser(),
-    isDefaultView
-      ? supabase
-          .from('listings')
-          .select('*, seller:profiles(id, name, city, avatar_url), brand_ref:brands(id, display_name, slug)')
-          .eq('status', 'active')
+    page === 1
+      ? filteredQuery()
           .gt('featured_until', new Date().toISOString())
           .order('featured_until', { ascending: false })
-          .limit(8) as unknown as Promise<{ data: (Listing & { seller: { name: string; city: string } })[] | null }>
+          .limit(20) as unknown as Promise<{ data: (Listing & { seller: { name: string; city: string } })[] | null }>
       : Promise.resolve({ data: null }),
   ])
 
@@ -300,12 +321,25 @@ export default async function HomePage({
   }
   const heroPicks = isDefaultView ? pick(l => l.product_type === 'Vestidos', 4) : []
   const heroIds = new Set(heroPicks.map(l => l.id))
-  const curatedRows = isDefaultView
-    ? [
-        { title: 'Vestidos para tu próximo evento', href: '/?productType=Vestidos', items: pick(l => l.product_type === 'Vestidos', 10, heroIds) },
-        { title: 'Nuevos con etiqueta', href: '/?condition=nuevo', items: pick(l => l.condition === 'nuevo_con_etiquetas', 10, heroIds) },
-      ].filter(r => r.items.length >= 4)
-    : []
+  const eventRow = isDefaultView ? pick(l => l.product_type === 'Vestidos', 10, heroIds) : []
+  const eventIds = new Set([...heroIds, ...eventRow.map(l => l.id)])
+  const newRow = isDefaultView ? pick(l => l.condition === 'nuevo_con_etiquetas', 10, eventIds) : []
+  const curatedRows = [
+    { title: 'Vestidos para tu próximo evento', href: '/?productType=Vestidos', items: eventRow },
+    { title: 'Nuevos con etiqueta', href: '/?condition=nuevo', items: newRow },
+  ].filter(r => r.items.length >= 4)
+
+  // Lo que ya se vio arriba (bloque principal, filas, Destacadas) baja al final
+  // de la primera página de la grilla en vez de repetirse al tiro. No cambia
+  // qué prendas tiene cada página, solo el orden dentro de la primera.
+  const shownAbove = new Set([
+    ...heroIds,
+    ...curatedRows.flatMap(r => r.items.map(l => l.id)),
+    ...(featuredListings ?? []).map(l => l.id),
+  ])
+  if (page === 1 && listings && shownAbove.size > 0) {
+    listings = [...listings.filter(l => !shownAbove.has(l.id)), ...listings.filter(l => shownAbove.has(l.id))]
+  }
 
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
 
@@ -358,6 +392,9 @@ export default async function HomePage({
           mejores fotos del catálogo (nota IA 4-5), no un bloque de texto. La
           barra verde de "Vende tu ropa" se sacó del home: el botón de venta
           ya está acá y eran demasiadas franjas antes de la primera prenda. */}
+      {/* Solo en el inicio: si la persona ya filtró o buscó, el bloque negro
+          solo empujaba los resultados hacia abajo. */}
+      {isDefaultView && (
       <div className="bg-black text-white">
         <div className="max-w-7xl mx-auto px-4 py-8 md:py-10 md:flex md:items-center md:gap-10">
           <div className="text-center md:text-left md:w-2/5 flex-shrink-0">
@@ -394,7 +431,7 @@ export default async function HomePage({
                   <Image src={l.photos[0]} alt={l.title} fill sizes="(min-width: 768px) 15vw, 33vw"
                     className="object-cover group-hover:scale-105 transition duration-500" priority={i < 2} />
                   <span className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/70 to-transparent text-[10px] sm:text-xs px-2 pt-6 pb-2 truncate">
-                    ${l.price.toLocaleString('es-CL')}
+                    ${buyerTotal(l.price).toLocaleString('es-CL')}
                   </span>
                 </Link>
               ))}
@@ -402,6 +439,7 @@ export default async function HomePage({
           )}
         </div>
       </div>
+      )}
 
       {/* Filtros */}
       <div id="catalogo">
@@ -447,7 +485,7 @@ export default async function HomePage({
                   <p className="text-[10px] tracking-widest text-gray-500 uppercase truncate">{listing.brand_ref?.display_name || listing.brand || 'Sin marca'}</p>
                   <p className="text-sm truncate mt-0.5">{listing.title}</p>
                   <div className="flex items-baseline justify-between mt-1">
-                    <p className="text-sm font-medium">${listing.price.toLocaleString('es-CL')}</p>
+                    <p className="text-sm font-semibold text-[#5a7a55]">${buyerTotal(listing.price).toLocaleString('es-CL')}</p>
                     <p className="text-[11px] text-gray-500">{listing.size}</p>
                   </div>
                 </div>
@@ -470,16 +508,18 @@ export default async function HomePage({
               <Link key={listing.id} href={`/listings/${listing.id}`} className="group bg-white flex-shrink-0 w-40 sm:w-48">
                 <div className="aspect-[3/4] bg-gray-100 overflow-hidden relative">
                   <Image src={listing.photos[0]} alt={listing.title} fill sizes="192px" className="object-cover group-hover:scale-105 transition duration-300" />
-                  <span className="absolute top-2 left-2 bg-white text-[9px] tracking-widest uppercase px-2 py-1">
-                    {conditionGroupLabel(listing.condition)}
-                  </span>
+                  {newBadge(listing.condition) && (
+                    <span className="absolute top-2 left-2 bg-white text-[9px] tracking-widest uppercase px-2 py-1">
+                      {newBadge(listing.condition)}
+                    </span>
+                  )}
                 </div>
                 <div className="p-2">
-                  <p className="text-[10px] tracking-widest text-gray-400 uppercase truncate">{listing.brand_ref?.display_name || listing.brand || 'Sin marca'}</p>
+                  <p className="text-[10px] tracking-widest text-gray-500 uppercase truncate">{listing.brand_ref?.display_name || listing.brand || 'Sin marca'}</p>
                   <p className="text-xs font-medium truncate">{listing.title}</p>
                   <div className="flex items-center justify-between mt-0.5">
-                    <p className="text-xs text-gray-500">${listing.price.toLocaleString('es-CL')}</p>
-                    <p className="text-[10px] text-gray-400">{listing.size}</p>
+                    <p className="text-sm font-semibold text-[#5a7a55]">${buyerTotal(listing.price).toLocaleString('es-CL')}</p>
+                    <p className="text-[10px] text-gray-500">{listing.size}</p>
                   </div>
                 </div>
               </Link>
@@ -507,7 +547,7 @@ export default async function HomePage({
         )}
         {listings && listings.length > 0 ? (
           <>
-            <p className="text-xs text-gray-400 mb-6">
+            <p className="text-xs text-gray-500 mb-6">
               {totalCount} {totalCount === 1 ? 'prenda disponible' : 'prendas disponibles'}
             </p>
             <SelectionProvider>
@@ -540,9 +580,11 @@ export default async function HomePage({
                       </div>
                     )}
                     <div className="absolute top-2 left-2 flex flex-col items-start gap-1">
-                      <span className="bg-white text-[9px] tracking-widest uppercase px-2 py-1">
-                        {conditionGroupLabel(listing.condition)}
-                      </span>
+                      {newBadge(listing.condition) && (
+                        <span className="bg-white text-[9px] tracking-widest uppercase px-2 py-1">
+                          {newBadge(listing.condition)}
+                        </span>
+                      )}
                       {listing.featured_until && new Date(listing.featured_until) > new Date() && (
                         <span className="bg-[#7fab87] text-white text-[9px] tracking-widest uppercase px-2 py-1">
                           Destacada
@@ -569,15 +611,14 @@ export default async function HomePage({
                     </div>
                   </div>
                   <div className="p-3">
-                    <p className="text-[10px] tracking-widest text-gray-400 uppercase">{listing.brand_ref?.display_name || listing.brand || 'Sin marca'}</p>
+                    <p className="text-[10px] tracking-widest text-gray-500 uppercase truncate">{listing.brand_ref?.display_name || listing.brand || 'Sin marca'}</p>
                     <p className="text-sm font-medium truncate mt-0.5">{listing.title}</p>
                     <div className="flex items-center justify-between mt-1">
-                      <p className="text-xs text-gray-400">${listing.price.toLocaleString('es-CL')}</p>
-                      <p className="text-[10px] text-gray-400">{listing.size}</p>
+                      <ProtectedPrice price={listing.price} size="sm" />
+                      <p className="text-[11px] text-gray-500">{listing.size}</p>
                     </div>
-                    <ProtectedPrice price={listing.price} size="sm" />
                     <div className="flex items-center gap-1.5 mt-1">
-                      <p className="text-[10px] text-gray-400">{listing.seller?.name}</p>
+                      <p className="text-[10px] text-gray-500 truncate">{listing.seller?.name}</p>
                       {sellerRatings[listing.seller_id] && (
                         <RatingBadge rating={sellerRatings[listing.seller_id].avg} count={sellerRatings[listing.seller_id].count} />
                       )}
