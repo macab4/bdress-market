@@ -5,6 +5,7 @@ import Image from 'next/image'
 import { ShieldCheck } from 'lucide-react'
 import type { Metadata } from 'next'
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { Listing } from '@/types'
 import PhotoGallery from '@/components/listings/PhotoGallery'
 import BuyButton from '@/components/listings/BuyButton'
@@ -86,7 +87,7 @@ export default async function ListingPage({
   const [{ data: listing }, { data: { user } }, favoriteCounts] = await Promise.all([
     supabase
       .from('listings')
-      .select('*, seller:profiles(id, name, city, avatar_url, bio, comuna), brand_ref:brands(id, display_name, slug)')
+      .select('*, seller:profiles(id, name, city, avatar_url, bio, comuna, created_at), brand_ref:brands(id, display_name, slug)')
       .eq('id', id)
       .single() as unknown as Promise<{ data: ListingWithSeller | null }>,
     supabase.auth.getUser(),
@@ -105,6 +106,17 @@ export default async function ListingPage({
 
   const sellerRatings = await getSellerRatings(supabase, [listing.seller_id])
   const sellerRating = sellerRatings[listing.seller_id]
+  // Ventas concretadas de la vendedora, como señal de confianza en su card.
+  // orders tiene RLS por participante, por eso se cuenta con el cliente admin
+  // (solo se expone el número, nunca datos de las órdenes).
+  const { count: sellerSalesCount } = await createAdminClient()
+    .from('orders')
+    .select('id', { count: 'exact', head: true })
+    .eq('seller_id', listing.seller_id)
+    .in('status', ['shipped', 'delivered', 'completed'])
+  const sellerSince = (listing.seller as { created_at?: string } | null)?.created_at
+    ? new Date((listing.seller as { created_at: string }).created_at).toLocaleDateString('es-CL', { month: 'long', year: 'numeric', timeZone: 'America/Santiago' })
+    : null
 
   let isFavorited = false
   let isInCart = false
@@ -202,29 +214,29 @@ export default async function ListingPage({
     listing.colors && listing.colors.length > 0 ? listing.colors.map(colorLabel).join(', ') : null,
   ].filter(Boolean).join(' · ')
 
-  // "Prendas similares" — misma talla primero (lo que más importa para
-  // decidir si comprar); si no alcanzan 4, completa con el mismo tipo de
-  // producto. Excluye siempre la prenda actual.
-  type SimilarListing = { id: string; title: string; price: number; photos: string[]; brand: string | null; brand_ref: { display_name: string } | null }
+  // "Prendas similares" — primero mismo tipo de prenda Y misma talla (lo que
+  // de verdad reemplaza a esta), después mismo tipo en cualquier talla y, si
+  // aún faltan, misma talla. Nunca fotos con nota baja; mejores fotos primero.
+  type SimilarListing = { id: string; title: string; price: number; photos: string[]; brand: string | null; size: string | null; brand_ref: { display_name: string } | null }
   let similarListings: SimilarListing[] = []
-  if (listing.size) {
-    const { data } = await supabase
-      .from('listings')
-      .select('id, title, price, photos, brand, brand_ref:brands(display_name)')
-      .eq('status', 'active')
-      .eq('size', listing.size)
-      .neq('id', listing.id)
-      .limit(4) as unknown as { data: SimilarListing[] | null }
-    similarListings = data ?? []
-  }
-  if (similarListings.length < 4 && listing.product_type) {
+  const similarFilters: { productType?: string; size?: string }[] = []
+  if (listing.product_type && listing.size) similarFilters.push({ productType: listing.product_type, size: listing.size })
+  if (listing.product_type) similarFilters.push({ productType: listing.product_type })
+  if (listing.size) similarFilters.push({ size: listing.size })
+  for (const f of similarFilters) {
+    if (similarListings.length >= 4) break
     const excludeIds = [listing.id, ...similarListings.map(l => l.id)]
-    const { data } = await supabase
+    let q = supabase
       .from('listings')
-      .select('id, title, price, photos, brand, brand_ref:brands(display_name)')
+      .select('id, title, price, photos, brand, size, brand_ref:brands(display_name)')
       .eq('status', 'active')
-      .eq('product_type', listing.product_type)
+      .eq('low_quality', false)
       .not('id', 'in', `(${excludeIds.join(',')})`)
+    if (f.productType) q = q.eq('product_type', f.productType)
+    if (f.size) q = q.eq('size', f.size)
+    const { data } = await q
+      .order('quality_score', { ascending: false, nullsFirst: false })
+      .order('bumped_at', { ascending: false })
       .limit(4 - similarListings.length) as unknown as { data: SimilarListing[] | null }
     similarListings = [...similarListings, ...(data ?? [])]
   }
@@ -232,7 +244,7 @@ export default async function ListingPage({
   // "Descubre otras vendedoras" — perfiles distintos al de esta prenda con
   // al menos una prenda activa, sacados de las publicaciones más recientes.
   type DiscoverSeller = { id: string; name: string; city: string | null; avatar_url: string | null }
-  let discoverSellers: DiscoverSeller[] = []
+  const discoverSellers: DiscoverSeller[] = []
   {
     const { data: recentListings } = await supabase
       .from('listings')
@@ -438,22 +450,55 @@ export default async function ListingPage({
                     )}
                   </div>
                 ) : (
-                  <div className="space-y-2">
-                    <Link href="/auth/login"
+                  <div className="space-y-3">
+                    {/* Vuelve a esta misma prenda después de ingresar o crear
+                        cuenta (?next), en vez de dejarla en el inicio. */}
+                    <Link href={`/auth/login?next=${encodeURIComponent(`/listings/${listing.id}`)}`}
                       className="block w-full bg-[#7fab87] text-white text-xs tracking-widest uppercase py-4 text-center hover:bg-[#6f9678] transition">
-                      Ingresar para comprar
+                      Comprar
                     </Link>
-                    <p className="text-[10px] text-gray-400 text-center">
-                      Pago seguro vía Mercado Pago · Bdress retiene hasta confirmar recepción
+                    {listing.source_type !== 'international_on_demand' && (
+                      <Link href={`/auth/login?next=${encodeURIComponent(`/listings/${listing.id}`)}`}
+                        className="block w-full text-center border border-gray-300 text-gray-700 text-xs tracking-widest uppercase py-4 hover:border-[#7fab87] hover:text-[#7fab87] transition">
+                        Hacer una oferta
+                      </Link>
+                    )}
+                    <p className="text-[10px] text-gray-500 text-center">
+                      Te pediremos ingresar o crear tu cuenta gratis para continuar.
                     </p>
                   </div>
                 )
+              )}
+
+              {!isOwner && listing.status === 'active' && listing.source_type !== 'international_on_demand' && (
+                <ul className="text-xs text-gray-600 space-y-1.5">
+                  <li className="flex items-start gap-2">
+                    <span aria-hidden>📦</span>
+                    <span>
+                      Envío a todo Chile
+                      {shippingEstimate ? ` desde $${shippingEstimate.price.toLocaleString('es-CL')}` : ''}
+                      {' '}· se calcula al pagar según tu comuna
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <ShieldCheck size={14} className="text-[#5a7a55] flex-shrink-0 mt-0.5" />
+                    <span>Pago protegido: la vendedora recibe el dinero solo cuando confirmas que te llegó bien</span>
+                  </li>
+                </ul>
               )}
             </div>
 
             {/* Resto de la información — debajo de las acciones principales,
                 fuera del bloque sticky. */}
             <div className="space-y-6 mt-8">
+              {/* Descripción */}
+              {listing.description && (
+                <div>
+                  <p className="text-[10px] tracking-widest uppercase text-gray-400 mb-2">Descripción</p>
+                  <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">{listing.description}</p>
+                </div>
+              )}
+
               {/* Specs */}
               <div>
                 <div className="bg-white divide-y divide-gray-100 text-sm">
@@ -568,14 +613,6 @@ export default async function ListingPage({
                 )}
               </div>
 
-              {/* Descripción */}
-              {listing.description && (
-                <div>
-                  <p className="text-[10px] tracking-widest uppercase text-gray-400 mb-2">Descripción</p>
-                  <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">{listing.description}</p>
-                </div>
-              )}
-
               {/* Desglose de precio — accordion, no cambia ningún cálculo */}
               <details className="bg-white text-xs text-gray-500 group">
                 <summary className="px-4 py-3 text-[10px] tracking-widest uppercase text-gray-400 cursor-pointer list-none flex items-center justify-between">
@@ -637,12 +674,18 @@ export default async function ListingPage({
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium">{listing.seller?.name}</p>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         {listing.seller?.city && (
-                          <p className="text-xs text-gray-400">{listing.seller.city}</p>
+                          <p className="text-xs text-gray-500">{listing.seller.city}</p>
                         )}
                         {sellerRating && <RatingBadge rating={sellerRating.avg} count={sellerRating.count} />}
                       </div>
+                      <p className="text-[11px] text-gray-500 mt-0.5">
+                        {(sellerSalesCount ?? 0) > 0
+                          ? `${sellerSalesCount} ${sellerSalesCount === 1 ? 'venta' : 'ventas'} en Bdress`
+                          : 'Vendedora nueva en Bdress'}
+                        {sellerSince ? ` · desde ${sellerSince}` : ''}
+                      </p>
                     </div>
                     <Link href={`/profile/${listing.seller_id}`}
                       className="text-[10px] tracking-widest uppercase text-gray-500 hover:text-black">
@@ -660,7 +703,7 @@ export default async function ListingPage({
         {similarListings.length > 0 && (
           <div className="mt-14">
             <p className="text-[10px] tracking-widest uppercase text-gray-400 mb-4">
-              Prendas similares{listing.size ? ` · Talla ${listing.size}` : ''}
+              También te puede gustar
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               {similarListings.map(l => (
@@ -673,9 +716,12 @@ export default async function ListingPage({
                     )}
                   </div>
                   <div className="p-2.5">
-                    <p className="text-[10px] tracking-widest text-gray-400 uppercase truncate">{l.brand_ref?.display_name || l.brand || 'Sin marca'}</p>
+                    <p className="text-[10px] tracking-widest text-gray-500 uppercase truncate">{l.brand_ref?.display_name || l.brand || 'Sin marca'}</p>
                     <p className="text-xs font-medium truncate mt-0.5">{l.title}</p>
-                    <p className="text-xs text-gray-500 mt-0.5">${l.price.toLocaleString('es-CL')}</p>
+                    <div className="flex items-center justify-between mt-0.5">
+                      <p className="text-sm font-semibold text-[#5a7a55]">${(l.price + buyerProtectionFee(l.price)).toLocaleString('es-CL')}</p>
+                      {l.size && <p className="text-[10px] text-gray-500">{l.size}</p>}
+                    </div>
                   </div>
                 </Link>
               ))}
