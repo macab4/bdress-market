@@ -41,6 +41,8 @@ export default function CatalogFilters() {
   const [syncedQ, setSyncedQ] = useState(urlQ)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
+  // null = automático (abierto solo si hay un filtro secundario activo)
+  const [showMoreFilters, setShowMoreFilters] = useState<boolean | null>(null)
 
   // Si la URL cambia por fuera (atrás/adelante del navegador, o se limpiaron
   // los filtros), refleja el nuevo valor en el input — sin useEffect, para no
@@ -141,10 +143,12 @@ export default function CatalogFilters() {
   if (max) chips.push({ key: 'max', label: `Hasta $${parseInt(max).toLocaleString('es-CL')}`, onRemove: () => removeParam('max') })
 
   const activeFilterCount = chips.filter(c => c.key !== 'q').length
+  const secondaryActiveCount = [brand, condition, color, material, length].filter(Boolean).length
+  const moreFiltersOpen = showMoreFilters ?? secondaryActiveCount > 0
 
   return (
     <div className="bg-white border-b border-gray-100">
-      <div className="max-w-5xl mx-auto px-4 py-4">
+      <div className="max-w-7xl mx-auto px-4 py-4">
         <div className="mb-3">
           <input
             value={qInput}
@@ -154,8 +158,10 @@ export default function CatalogFilters() {
           />
         </div>
 
-        {/* Desktop: todos los filtros en línea */}
-        <div className="hidden md:flex flex-wrap gap-2">
+        {/* Desktop: lo esencial en línea (categoría, talla, precio, ocasión);
+            el resto detrás de "Más filtros" para que la primera prenda quede
+            más arriba. Se abre solo si alguno de esos filtros está activo. */}
+        <div className="hidden md:flex flex-wrap items-start gap-2">
           <CategoryPicker mode="filter" value={categoryPickerValue}
             onChange={(v: CategoryPickerValue) => pushParams(usp => {
               if (v.department) usp.set('category', v.department); else usp.delete('category')
@@ -165,43 +171,12 @@ export default function CatalogFilters() {
             triggerClassName={capsuleClass}
             triggerLabel="Categoría"
           />
-
           {showSize && (
             <select value={size} onChange={e => setParam('size', e.target.value)} className={capsuleClass}>
               <option value="">Talla</option>
               {sizeOptions.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
           )}
-
-          <select value={brand} onChange={e => setParam('brand', e.target.value)} className={capsuleClass}>
-            <option value="">Marca</option>
-            {brands.map(b => <option key={b.slug} value={b.slug}>{b.label}</option>)}
-          </select>
-
-          <select value={condition} onChange={e => setParam('condition', e.target.value)} className={capsuleClass}>
-            <option value="">Estado</option>
-            {CONDITION_GROUPS.map(g => <option key={g.value} value={g.value}>{g.label}</option>)}
-          </select>
-
-          <ColorFilterPopover defaultValue={color || undefined} onApply={(v: string) => setParam('color', v)} />
-
-          <select value={material} onChange={e => setParam('material', e.target.value)} className={capsuleClass}>
-            <option value="">Material</option>
-            {MATERIALS.map(m => <option key={m} value={m}>{m}</option>)}
-          </select>
-
-          <select value={occasion} onChange={e => setParam('occasion', e.target.value)} className={capsuleClass}>
-            <option value="">Ocasión</option>
-            {OCCASIONS.map(o => <option key={o} value={o}>{o}</option>)}
-          </select>
-
-          {showLength && (
-            <select value={length} onChange={e => setParam('length', e.target.value)} className={capsuleClass}>
-              <option value="">Largo</option>
-              {LENGTHS.map(l => <option key={l} value={l}>{l}</option>)}
-            </select>
-          )}
-
           <details className="relative">
             <summary className={`${capsuleClass} list-none cursor-pointer`}>
               Precio{(min || max) ? ` · $${min || '0'}–$${max || '∞'}` : ''}
@@ -223,11 +198,40 @@ export default function CatalogFilters() {
               </div>
             </div>
           </details>
-
-          <select value={sort} onChange={e => setParam('sort', e.target.value)} className={capsuleClass}>
+          <select value={occasion} onChange={e => setParam('occasion', e.target.value)} className={capsuleClass}>
+            <option value="">Ocasión</option>
+            {OCCASIONS.map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+          <button type="button" onClick={() => setShowMoreFilters(!moreFiltersOpen)} className={capsuleClass} aria-expanded={moreFiltersOpen}>
+            {moreFiltersOpen ? 'Menos filtros' : `Más filtros${secondaryActiveCount ? ` (${secondaryActiveCount})` : ''}`}
+          </button>
+          <select value={sort} onChange={e => setParam('sort', e.target.value)} className={`${capsuleClass} ml-auto`}>
             {SORT_OPTIONS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
           </select>
         </div>
+        {moreFiltersOpen && (
+          <div className="hidden md:flex flex-wrap gap-2 mt-2">
+          <select value={brand} onChange={e => setParam('brand', e.target.value)} className={capsuleClass}>
+            <option value="">Marca</option>
+            {brands.map(b => <option key={b.slug} value={b.slug}>{b.label}</option>)}
+          </select>
+          <select value={condition} onChange={e => setParam('condition', e.target.value)} className={capsuleClass}>
+            <option value="">Estado</option>
+            {CONDITION_GROUPS.map(g => <option key={g.value} value={g.value}>{g.label}</option>)}
+          </select>
+          <ColorFilterPopover defaultValue={color || undefined} onApply={(v: string) => setParam('color', v)} />
+          <select value={material} onChange={e => setParam('material', e.target.value)} className={capsuleClass}>
+            <option value="">Material</option>
+            {MATERIALS.map(m => <option key={m} value={m}>{m}</option>)}
+          </select>
+          {showLength && (
+            <select value={length} onChange={e => setParam('length', e.target.value)} className={capsuleClass}>
+              <option value="">Largo</option>
+              {LENGTHS.map(l => <option key={l} value={l}>{l}</option>)}
+            </select>
+          )}
+          </div>
+        )}
 
         {/* Mobile: buscador (arriba) + Filtros + Ordenar */}
         <div className="flex md:hidden gap-2">

@@ -101,6 +101,10 @@ export interface Listing {
   seller_deprioritized: boolean
   featured_until: string | null
   view_count: number
+  quality_score: number | null
+  quality_reason: string | null
+  quality_scored_at: string | null
+  home_boosted: boolean
   boost_reminder_sent_at: string | null
   product_category: string | null
   product_type: string | null

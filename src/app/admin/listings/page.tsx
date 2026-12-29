@@ -7,8 +7,13 @@ import { conditionLabel } from '@/lib/catalog'
 import AdminNav from '@/components/admin/AdminNav'
 import AdminListingActions from '@/components/admin/AdminListingActions'
 import AdminReclassifyListing from '@/components/admin/AdminReclassifyListing'
+import AdminScoreQualityButton from '@/components/admin/AdminScoreQualityButton'
 
 type AdminListing = Listing & { seller: { name: string } | null }
+
+function isLowQuality(l: AdminListing) {
+  return l.status === 'active' && l.quality_score !== null && l.quality_score <= 2
+}
 
 const STATUS_LABEL: Record<string, { label: string; color: string }> = {
   active: { label: 'Activa', color: 'bg-[#7fab87]/10 text-[#5a7a55]' },
@@ -34,12 +39,15 @@ export default async function AdminListingsPage({
   const everyListing = listings ?? []
   const byStatus = status === 'pending_review'
     ? everyListing.filter(l => l.pending_review)
+    : status === 'low_quality'
+    ? everyListing.filter(isLowQuality)
     : status ? everyListing.filter(l => l.status === status) : everyListing
   const needle = q?.trim().toLowerCase()
   const all = needle
     ? byStatus.filter(l => l.title.toLowerCase().includes(needle) || (l.seller?.name ?? '').toLowerCase().includes(needle))
     : byStatus
   const pendingCount = everyListing.filter(l => l.pending_review).length
+  const unscoredCount = everyListing.filter(l => l.status === 'active' && !l.quality_scored_at).length
 
   const TABS: { value: string | undefined; label: string }[] = [
     { value: undefined, label: 'Todas' },
@@ -47,6 +55,7 @@ export default async function AdminListingsPage({
     { value: 'sold', label: 'Vendidas' },
     { value: 'paused', label: 'Pausadas' },
     { value: 'pending_review', label: 'Pendientes de revisión' },
+    { value: 'low_quality', label: 'Fotos con nota baja' },
   ]
 
   return (
@@ -58,6 +67,7 @@ export default async function AdminListingsPage({
         </div>
 
         <div className="flex justify-end gap-4 mb-4">
+          <AdminScoreQualityButton pending={unscoredCount} />
           <a href="/api/admin/shopify-oauth/start" className="text-[10px] tracking-widest uppercase text-gray-400 hover:underline">
             Conectar con Shopify
           </a>
@@ -70,6 +80,8 @@ export default async function AdminListingsPage({
           {TABS.map(tab => {
             const inTab = tab.value === 'pending_review'
               ? everyListing.filter(l => l.pending_review)
+              : tab.value === 'low_quality'
+              ? everyListing.filter(isLowQuality)
               : tab.value ? everyListing.filter(l => l.status === tab.value) : everyListing
             const count = needle
               ? inTab.filter(l => l.title.toLowerCase().includes(needle) || (l.seller?.name ?? '').toLowerCase().includes(needle)).length
@@ -103,6 +115,8 @@ export default async function AdminListingsPage({
         <h2 className="text-[10px] tracking-widest uppercase text-gray-400 mb-4">
           {status === 'pending_review'
             ? 'Pendientes de revisión'
+            : status === 'low_quality'
+            ? 'Prendas activas con nota IA 1-2 — van al final de Recomendados'
             : status ? `Prendas ${STATUS_LABEL[status]?.label.toLowerCase() ?? status}` : 'Todas las prendas'} ({all.length})
         </h2>
 
@@ -128,6 +142,11 @@ export default async function AdminListingsPage({
                     <p className="text-sm font-medium truncate">{listing.title}</p>
                     <p className="text-xs text-gray-400">{listing.seller?.name ?? '—'} · {conditionLabel(listing.condition)}</p>
                     <p className="text-sm font-semibold mt-0.5">${listing.price.toLocaleString('es-CL')}</p>
+                    {listing.quality_score && (
+                      <p className={`text-[10px] truncate ${listing.quality_score <= 2 ? 'text-red-500' : 'text-gray-400'}`} title={listing.quality_reason ?? undefined}>
+                        Foto {listing.quality_score}/5{listing.quality_reason && <> · {listing.quality_reason}</>}
+                      </p>
+                    )}
                   </div>
                   <span className={`text-[9px] tracking-widest uppercase px-2 py-0.5 flex-shrink-0 whitespace-nowrap ${status.color}`}>
                     {status.label}
@@ -146,7 +165,7 @@ export default async function AdminListingsPage({
                       productType={listing.product_type}
                     />
                   )}
-                  <AdminListingActions listingId={listing.id} status={listing.status} sellerDeprioritized={listing.seller_deprioritized} featuredUntil={listing.featured_until} />
+                  <AdminListingActions listingId={listing.id} status={listing.status} sellerDeprioritized={listing.seller_deprioritized} featuredUntil={listing.featured_until} homeBoosted={listing.home_boosted} />
                 </div>
               )
             })}

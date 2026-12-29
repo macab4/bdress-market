@@ -1,4 +1,7 @@
+import { after } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { scorePendingListings } from '@/lib/listingQuality'
 import Link from 'next/link'
 import Image from 'next/image'
 import { Listing } from '@/types'
@@ -14,11 +17,10 @@ import SaveSearchButton from '@/components/listings/SaveSearchButton'
 import RatingBadge from '@/components/reviews/RatingBadge'
 import { getSellerRatings } from '@/lib/reviews'
 import { getFavoriteCounts } from '@/lib/favorites'
-import SellAnnouncementBar from '@/components/home/SellAnnouncementBar'
 import SellPromoBlock from '@/components/home/SellPromoBlock'
 import TrackedSellLink from '@/components/home/TrackedSellLink'
 
-const PAGE_SIZE = 48
+const PAGE_SIZE = 60 // divisible por 2, 3, 4 y 5 columnas
 
 function getPageRange(current: number, total: number): (number | '…')[] {
   const range: (number | '…')[] = []
@@ -31,6 +33,21 @@ function getPageRange(current: number, total: number): (number | '…')[] {
   if (right < total - 1) range.push('…')
   if (total > 1) range.push(total)
   return range
+}
+
+// Ninguna vendedora puede ocupar más de `maxPer` lugares dentro de cada
+// tramo de `span` prendas seguidas — evita el efecto "3 Conjunto Baymo
+// seguidos" cuando alguien sube muchas prendas de una vez. Mantiene el orden
+// original todo lo posible: solo adelanta la siguiente prenda permitida.
+function spreadSellers<T extends { seller_id: string }>(items: T[], maxPer = 2, span = 8): T[] {
+  const out: T[] = []
+  const queue = [...items]
+  while (queue.length > 0) {
+    const recent = out.slice(-span)
+    const idx = queue.findIndex(it => recent.filter(r => r.seller_id === it.seller_id).length < maxPer)
+    out.push(queue.splice(idx === -1 ? 0 : idx, 1)[0])
+  }
+  return out
 }
 
 interface HomeSearchParams {
@@ -119,6 +136,9 @@ export default async function HomePage({
   // contador.
   type ListingWithSeller = Listing & { seller: { name: string; city: string } }
   let listings: ListingWithSeller[] | null = null
+  // Pool ya rankeado de "Recomendados" — de acá salen las fotos del bloque
+  // principal y las filas curadas, sin consultas extra a la base.
+  let rankedPool: ListingWithSeller[] = []
   let totalCount = 0
 
   if (params.sort === 'populares') {
@@ -180,7 +200,15 @@ export default async function HomePage({
     // performance que ya advertía el comentario de "populares" arriba), se
     // trae un pool ACOTADO — ordenado por fecha — y se reordena en memoria
     // solo ese pool, nunca el catálogo completo.
-    query = query.order('seller_deprioritized', { ascending: true }).order('bumped_at', { ascending: false })
+    // Etapa 3: además de seller_deprioritized, la base ya ordena por
+    // home_boosted ("Subir al inicio" de la admin) y low_quality (nota IA
+    // 1-2) — así esos cambios de posición son estables entre páginas, cosa
+    // que el reordenamiento en memoria por ventanas no puede garantizar.
+    query = query
+      .order('seller_deprioritized', { ascending: true })
+      .order('home_boosted', { ascending: false })
+      .order('low_quality', { ascending: true })
+      .order('bumped_at', { ascending: false })
     const POOL_MULTIPLIER = 3
     const poolLimit = Math.min(page * PAGE_SIZE * POOL_MULTIPLIER, 480)
     const { data, count } = await query.limit(poolLimit)
@@ -209,17 +237,29 @@ export default async function HomePage({
     function popularity(l: ListingWithSeller) {
       return l.view_count + (poolFavoriteCounts[l.id] ?? 0) * 3
     }
-    const WINDOW = 6
+    // Nota IA de la foto (Etapa 3) — dentro de cada ventana manda por sobre
+    // la categoría: una foto de 5 sube antes que un vestido con foto de 3.
+    // Sin nota todavía cuenta como 3 (neutra).
+    function quality(l: ListingWithSeller) { return l.quality_score ?? 3 }
+    const WINDOW = 12
     const ranked: ListingWithSeller[] = []
     for (let i = 0; i < pool.length; i += WINDOW) {
       const chunk = pool.slice(i, i + WINDOW)
-      // Sort estable: a igual rank() Y popularity(), mantiene el orden por
-      // bumped_at ya traído de la base.
-      chunk.sort((a, b) => rank(a) - rank(b) || popularity(b) - popularity(a))
+      // Sort estable: a igual quality(), rank() Y popularity(), mantiene el
+      // orden ya traído de la base.
+      chunk.sort((a, b) => quality(b) - quality(a) || rank(a) - rank(b) || popularity(b) - popularity(a))
       ranked.push(...chunk)
     }
+    rankedPool = spreadSellers(ranked)
     const from = (page - 1) * PAGE_SIZE
-    listings = ranked.slice(from, from + PAGE_SIZE)
+    listings = rankedPool.slice(from, from + PAGE_SIZE)
+
+    // Prendas nuevas sin nota se evalúan solas, de a pocas, después de
+    // responder — nunca retrasa la home. El botón de /admin/listings sirve
+    // para el lote inicial grande.
+    if (pool.some(l => !l.quality_scored_at)) {
+      after(() => scorePendingListings(createAdminClient(), 5))
+    }
   }
 
   const isDefaultView = page === 1 && !params.q && !params.category && !params.productCategory && !params.productType &&
@@ -240,6 +280,32 @@ export default async function HomePage({
   ])
 
   const isAdmin = user?.email === process.env.ADMIN_EMAIL
+
+  // Vitrina: solo fotos con nota IA 4-5. Mientras no haya notas (prendas
+  // recién subidas), cae a prendas con al menos 2 fotos para no quedar vacía.
+  const anyScored = rankedPool.some(l => l.quality_score != null)
+  const looksGood = (l: ListingWithSeller) =>
+    anyScored ? (l.quality_score ?? 0) >= 4 : (l.photos?.length ?? 0) >= 2
+  function pick(filter: (l: ListingWithSeller) => boolean, n: number, exclude = new Set<string>()) {
+    const out: ListingWithSeller[] = []
+    const perSeller: Record<string, number> = {}
+    for (const l of rankedPool) {
+      if (out.length >= n) break
+      if (exclude.has(l.id) || !l.photos?.[0] || !looksGood(l) || !filter(l)) continue
+      if ((perSeller[l.seller_id] ?? 0) >= 1) continue
+      perSeller[l.seller_id] = (perSeller[l.seller_id] ?? 0) + 1
+      out.push(l)
+    }
+    return out
+  }
+  const heroPicks = isDefaultView ? pick(l => l.product_type === 'Vestidos', 4) : []
+  const heroIds = new Set(heroPicks.map(l => l.id))
+  const curatedRows = isDefaultView
+    ? [
+        { title: 'Vestidos para tu próximo evento', href: '/?productType=Vestidos', items: pick(l => l.product_type === 'Vestidos', 10, heroIds) },
+        { title: 'Nuevos con etiqueta', href: '/?condition=nuevo', items: pick(l => l.condition === 'nuevo_con_etiquetas', 10, heroIds) },
+      ].filter(r => r.items.length >= 4)
+    : []
 
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
 
@@ -288,36 +354,52 @@ export default async function HomePage({
 
   return (
     <div className="min-h-screen bg-[#EBEBEB]">
-      {/* Barra de venta — refuerza "también puedes vender" antes de que la
-          persona tenga que leer nada más (ver sección 3 del encargo). */}
-      <SellAnnouncementBar isLoggedIn={user !== null} />
-
-      {/* Hero */}
-      <div className="bg-black text-white text-center py-10 px-4">
-        <p className="text-xs tracking-[6px] text-[#7fab87] uppercase mb-3">Comunidad · Bdress</p>
-        <h1 className="mb-2">
-          <Image src="/logo-white.png" alt="Bdress Market" width={280} height={93} priority className="mx-auto h-auto w-[220px] sm:w-[280px]" />
-        </h1>
-        <p className="text-sm text-gray-300 max-w-sm mx-auto">
-          Compra y vende ropa y accesorios entre personas.
-        </p>
-        <p className="text-sm text-gray-400 mt-1 max-w-sm mx-auto">
-          ¿Tienes algo que ya no usas? Publícalo y empieza a vender.
-        </p>
-        <div className="flex items-center justify-center gap-3 mt-6">
-          <a
-            href="#catalogo"
-            className="border border-white/30 text-white text-xs tracking-widest uppercase px-5 py-3 hover:bg-white/10 transition"
-          >
-            Ver prendas
-          </a>
-          <TrackedSellLink
-            isLoggedIn={user !== null}
-            eventName="click_home_sell_hero"
-            className="bg-[#7fab87] text-white text-xs tracking-widest uppercase px-5 py-3 hover:bg-[#6f9678] transition"
-          >
-            Vender mi prenda
-          </TrackedSellLink>
+      {/* Hero — compacto y con ropa real: la primera impresión la dan las
+          mejores fotos del catálogo (nota IA 4-5), no un bloque de texto. La
+          barra verde de "Vende tu ropa" se sacó del home: el botón de venta
+          ya está acá y eran demasiadas franjas antes de la primera prenda. */}
+      <div className="bg-black text-white">
+        <div className="max-w-7xl mx-auto px-4 py-8 md:py-10 md:flex md:items-center md:gap-10">
+          <div className="text-center md:text-left md:w-2/5 flex-shrink-0">
+            <h1 className="mb-3">
+              <Image src="/logo-white.png" alt="Bdress Market" width={280} height={93} priority className="mx-auto md:mx-0 h-auto w-[180px] sm:w-[220px]" />
+            </h1>
+            <p className="font-serif text-xl sm:text-2xl leading-snug">
+              Vestidos de fiesta y moda de segunda mano
+            </p>
+            <p className="text-sm text-gray-400 mt-2 max-w-sm mx-auto md:mx-0">
+              Compra y vende entre personas, con tu pago protegido hasta que recibes la prenda.
+            </p>
+            <div className="flex items-center justify-center md:justify-start gap-3 mt-6">
+              <a
+                href="#catalogo"
+                className="bg-white text-black text-xs tracking-widest uppercase px-5 py-3 hover:bg-gray-200 transition"
+              >
+                Ver prendas
+              </a>
+              <TrackedSellLink
+                isLoggedIn={user !== null}
+                eventName="click_home_sell_hero"
+                className="bg-[#7fab87] text-white text-xs tracking-widest uppercase px-5 py-3 hover:bg-[#6f9678] transition"
+              >
+                Vender mi prenda
+              </TrackedSellLink>
+            </div>
+          </div>
+          {heroPicks.length >= 3 && (
+            <div className="grid grid-cols-3 md:grid-cols-4 gap-2 mt-8 md:mt-0 flex-1">
+              {heroPicks.map((l, i) => (
+                <Link key={l.id} href={`/listings/${l.id}`}
+                  className={`relative aspect-[3/4] overflow-hidden bg-gray-900 group ${i === 3 ? 'hidden md:block' : ''}`}>
+                  <Image src={l.photos[0]} alt={l.title} fill sizes="(min-width: 768px) 15vw, 33vw"
+                    className="object-cover group-hover:scale-105 transition duration-500" priority={i < 2} />
+                  <span className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/70 to-transparent text-[10px] sm:text-xs px-2 pt-6 pb-2 truncate">
+                    ${l.price.toLocaleString('es-CL')}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -332,14 +414,14 @@ export default async function HomePage({
           blanco se vean intencionales. mix-blend-multiply funde el blanco de
           la foto con el crema. */}
       {featuredListings && featuredListings.length > 0 && (
-        <div className="max-w-5xl mx-auto px-4 pt-8">
+        <div className="max-w-7xl mx-auto px-4 pt-8">
           <h2 className="font-serif text-lg mb-4">Destacadas</h2>
           <div className="flex gap-4 overflow-x-auto snap-x pb-2">
             {featuredListings.map((listing) => (
               <Link
                 key={listing.id}
                 href={`/listings/${listing.id}`}
-                className="group bg-white flex-shrink-0 snap-start w-[46%] sm:w-[31%] lg:w-[calc((100%-3rem)/4)]"
+                className="group bg-white flex-shrink-0 snap-start w-[46%] sm:w-[31%] lg:w-[calc((100%-4rem)/5)]"
               >
                 <div className="aspect-[4/5] bg-[#F4F2ED] relative overflow-hidden">
                   {listing.photos[0] ? (
@@ -375,8 +457,40 @@ export default async function HomePage({
         </div>
       )}
 
+      {/* Filas curadas — solo vista por defecto, solo fotos buenas, máximo
+          una prenda por vendedora en cada fila. */}
+      {curatedRows.map(row => (
+        <div key={row.title} className="max-w-7xl mx-auto px-4 pt-8">
+          <div className="flex items-baseline justify-between mb-4">
+            <h2 className="font-serif text-lg">{row.title}</h2>
+            <Link href={row.href} className="text-[10px] tracking-widest uppercase text-gray-500 hover:text-black">Ver todo →</Link>
+          </div>
+          <div className="flex gap-4 overflow-x-auto pb-2">
+            {row.items.map(listing => (
+              <Link key={listing.id} href={`/listings/${listing.id}`} className="group bg-white flex-shrink-0 w-40 sm:w-48">
+                <div className="aspect-[3/4] bg-gray-100 overflow-hidden relative">
+                  <Image src={listing.photos[0]} alt={listing.title} fill sizes="192px" className="object-cover group-hover:scale-105 transition duration-300" />
+                  <span className="absolute top-2 left-2 bg-white text-[9px] tracking-widest uppercase px-2 py-1">
+                    {conditionGroupLabel(listing.condition)}
+                  </span>
+                </div>
+                <div className="p-2">
+                  <p className="text-[10px] tracking-widest text-gray-400 uppercase truncate">{listing.brand_ref?.display_name || listing.brand || 'Sin marca'}</p>
+                  <p className="text-xs font-medium truncate">{listing.title}</p>
+                  <div className="flex items-center justify-between mt-0.5">
+                    <p className="text-xs text-gray-500">${listing.price.toLocaleString('es-CL')}</p>
+                    <p className="text-[10px] text-gray-400">{listing.size}</p>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      ))}
+
       {/* Grid */}
-      <div className="max-w-5xl mx-auto px-4 py-8">
+      <div className="max-w-7xl mx-auto px-4 py-8">
+        {isDefaultView && <h2 className="font-serif text-lg mb-1">Todas las prendas</h2>}
         {(breadcrumbParts.length > 0 || (user && !isDefaultView)) && (
           <div className="mb-4 flex items-start justify-between gap-4">
             {breadcrumbParts.length > 0 ? (
@@ -397,7 +511,7 @@ export default async function HomePage({
               {totalCount} {totalCount === 1 ? 'prenda disponible' : 'prendas disponibles'}
             </p>
             <SelectionProvider>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
               {listings.map((listing) => (
                 <Link key={listing.id} href={`/listings/${listing.id}`} className="group bg-white">
                   <div className="aspect-[3/4] bg-gray-100 overflow-hidden relative">

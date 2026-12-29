@@ -15,7 +15,7 @@ export async function PATCH(
   if (!(await checkAdmin())) return Response.json({ error: 'Sin permiso' }, { status: 403 })
   const { id } = await params
 
-  const update: { status?: string; photos?: string[]; product_category?: string; product_type?: string; pending_review?: boolean; seller_deprioritized?: boolean; featured_until?: string | null } = {}
+  const update: { status?: string; photos?: string[]; product_category?: string; product_type?: string; pending_review?: boolean; seller_deprioritized?: boolean; home_boosted?: boolean; featured_until?: string | null } = {}
   try {
     const body = await request.json()
     if (body.status !== undefined) {
@@ -46,6 +46,13 @@ export async function PATCH(
     if (body.seller_deprioritized !== undefined) {
       if (typeof body.seller_deprioritized !== 'boolean') throw new Error()
       update.seller_deprioritized = body.seller_deprioritized
+    }
+    // "Subir al inicio" — contraparte de seller_deprioritized: la prenda va
+    // primero en "Recomendados" (orden en la base, ver page.tsx), sin
+    // vencimiento, a diferencia de featured_until.
+    if (body.home_boosted !== undefined) {
+      if (typeof body.home_boosted !== 'boolean') throw new Error()
+      update.home_boosted = body.home_boosted
     }
     // Destacar gratis desde admin — mismo campo que el Boost pagado
     // (featured_until), solo que acá no pasa por Mercado Pago. Mismo

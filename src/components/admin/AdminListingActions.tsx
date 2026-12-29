@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 
-export default function AdminListingActions({ listingId, status, sellerDeprioritized, featuredUntil }: { listingId: string; status: string; sellerDeprioritized?: boolean; featuredUntil?: string | null }) {
+export default function AdminListingActions({ listingId, status, sellerDeprioritized, featuredUntil, homeBoosted }: { listingId: string; status: string; sellerDeprioritized?: boolean; featuredUntil?: string | null; homeBoosted?: boolean }) {
   const isFeatured = !!featuredUntil && new Date(featuredUntil) > new Date()
   const router = useRouter()
   const [loading, setLoading] = useState(false)
@@ -25,6 +25,17 @@ export default function AdminListingActions({ listingId, status, sellerDepriorit
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ seller_deprioritized: !sellerDeprioritized }),
+    })
+    router.refresh()
+    setLoading(false)
+  }
+
+  async function toggleHomeBoosted() {
+    setLoading(true)
+    await fetch(`/api/admin/listings/${listingId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ home_boosted: !homeBoosted }),
     })
     router.refresh()
     setLoading(false)
@@ -67,6 +78,12 @@ export default function AdminListingActions({ listingId, status, sellerDepriorit
         <button onClick={toggleDeprioritized} disabled={loading}
           className="text-[10px] tracking-widest uppercase text-gray-500 hover:text-black disabled:opacity-50">
           {sellerDeprioritized ? 'Sacar esta prenda del final' : 'Mandar esta prenda al final'}
+        </button>
+      )}
+      {homeBoosted !== undefined && (
+        <button onClick={toggleHomeBoosted} disabled={loading}
+          className="text-[10px] tracking-widest uppercase text-gray-500 hover:text-black disabled:opacity-50">
+          {homeBoosted ? 'Sacar del inicio' : 'Subir al inicio'}
         </button>
       )}
       <button onClick={toggleFeatured} disabled={loading}
